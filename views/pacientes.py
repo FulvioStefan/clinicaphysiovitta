@@ -139,8 +139,8 @@ def render_pacientes(engine, is_admin):
                         st.rerun()
 
             with engine.connect() as conn:
-                hist_g = pd.read_sql(text("""
-                    SELECT a.data_atendimento AS Data, u.nome AS Profissional, a.convenio AS Convênio, a.codigo AS Código
+                                hist_g = pd.read_sql(text("""
+                    SELECT a.data_atendimento AS "Data", u.nome AS "Profissional", a.convenio AS "Convênio", a.codigo AS "Código"
                     FROM atendimentos a
                     JOIN usuarios u ON a.usuario_id = u.id
                     WHERE a.guia_id = :gid
