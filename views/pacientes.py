@@ -127,8 +127,6 @@ def render_pacientes(engine, is_admin):
                     st.toast("Guia salva com sucesso!", icon="✅")
                     st.rerun()
                     
-
-
         st.divider()
         st.markdown("#### 📂 Guias Cadastradas & Detalhes do Atendimento")
         with engine.connect() as conn:
@@ -232,39 +230,39 @@ def render_pacientes(engine, is_admin):
                     except Exception as e:
                         st.error(f"Erro ao salvar paciente: {e}")
 
-    with tab_lista_pac:
-        st.markdown("#### Pacientes Cadastrados")
-        busca = st.text_input("🔍 Buscar paciente por nome", placeholder="Digite parte do nome...")
-        df_f = pacs_df[pacs_df["nome"].str.contains(busca.strip().upper(), na=False)] if busca.strip() else pacs_df
-        if df_f.empty:
-            st.info("Nenhum paciente encontrado.")
-        elif is_admin:
-            ed_pac = st.data_editor(
-                df_f,
-                column_config={
-                    "id": st.column_config.NumberColumn("ID", disabled=True),
-                    "nome": st.column_config.TextColumn("Nome Completo", required=True),
-                    "cpf": st.column_config.TextColumn("CPF"),
-                    "telefone": st.column_config.TextColumn("Telefone / WhatsApp"),
-                    "data_nascimento": st.column_config.DateColumn("Nascimento", format="DD/MM/YYYY"),
-                    "convenio_padrao": st.column_config.SelectboxColumn("Convênio Padrão", options=lista_convs),
-                    "ativo": st.column_config.CheckboxColumn("Ativo", default=True)
-                },
-                use_container_width=True,
-                hide_index=True,
-                key="ed_pacientes"
-            )
-            if st.button("💾 Salvar Alterações nos Pacientes", type="primary"):
-                with engine.begin() as conn:
-                    for _, r in ed_pac.iterrows():
-                        conn.execute(
-                            text("UPDATE pacientes SET nome = :n, cpf = :cpf, telefone = :tel, data_nascimento = :dn, convenio_padrao = :conv, ativo = :at WHERE id = :id"),
-                            {"n": str(r["nome"]).strip().upper(), "cpf": str(r["cpf"]).strip() if pd.notna(r["cpf"]) and str(r["cpf"]).strip() else None, "tel": str(r["telefone"]).strip() if pd.notna(r["telefone"]) and str(r["telefone"]).strip() else None, "dn": r["data_nascimento"] if pd.notna(r["data_nascimento"]) else None, "conv": r["convenio_padrao"], "at": 1 if r["ativo"] else 0, "id": int(r["id"])}
-                        )
-                st.success("Cadastro atualizado!")
-                st.rerun()
-        else:
-            df_v = df_f[df_f["ativo"] == 1][["nome", "telefone", "convenio_padrao"]].copy()
-            df_v.columns = ["Nome Completo", "Telefone / WhatsApp", "Convênio Padrão"]
-            st.dataframe(df_v, use_container_width=True, hide_index=True)
-
+        with tab_lista_pac:
+            st.markdown("#### Pacientes Cadastrados")
+            busca = st.text_input("🔍 Buscar paciente por nome", placeholder="Digite parte do nome...")
+            df_f = pacs_df[pacs_df["nome"].str.contains(busca.strip().upper(), na=False)] if busca.strip() else pacs_df
+            if df_f.empty:
+                st.info("Nenhum paciente encontrado.")
+            elif is_admin:
+                ed_pac = st.data_editor(
+                    df_f,
+                    column_config={
+                        "id": st.column_config.NumberColumn("ID", disabled=True),
+                        "nome": st.column_config.TextColumn("Nome Completo", required=True),
+                        "cpf": st.column_config.TextColumn("CPF"),
+                        "telefone": st.column_config.TextColumn("Telefone / WhatsApp"),
+                        "data_nascimento": st.column_config.DateColumn("Nascimento", format="DD/MM/YYYY"),
+                        "convenio_padrao": st.column_config.SelectboxColumn("Convênio Padrão", options=lista_convs),
+                        "ativo": st.column_config.CheckboxColumn("Ativo", default=True)
+                    },
+                    use_container_width=True,
+                    hide_index=True,
+                    key="ed_pacientes"
+                )
+                if st.button("💾 Salvar Alterações nos Pacientes", type="primary"):
+                    with engine.begin() as conn:
+                        for _, r in ed_pac.iterrows():
+                            conn.execute(
+                                text("UPDATE pacientes SET nome = :n, cpf = :cpf, telefone = :tel, data_nascimento = :dn, convenio_padrao = :conv, ativo = :at WHERE id = :id"),
+                                {"n": str(r["nome"]).strip().upper(), "cpf": str(r["cpf"]).strip() if pd.notna(r["cpf"]) and str(r["cpf"]).strip() else None, "tel": str(r["telefone"]).strip() if pd.notna(r["telefone"]) and str(r["telefone"]).strip() else None, "dn": r["data_nascimento"] if pd.notna(r["data_nascimento"]) else None, "conv": r["convenio_padrao"], "at": 1 if r["ativo"] else 0, "id": int(r["id"])}
+                            )
+                    st.success("Cadastro atualizado!")
+                    st.rerun()
+            else:
+                df_v = df_f[df_f["ativo"] == 1][["nome", "telefone", "convenio_padrao"]].copy()
+                df_v.columns = ["Nome Completo", "Telefone / WhatsApp", "Convênio Padrão"]
+                st.dataframe(df_v, use_container_width=True, hide_index=True)
+    
