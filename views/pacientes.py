@@ -1,98 +1,169 @@
-from datetime import date
+import re
+from datetime import date, datetime
 import pandas as pd
+import requests
 import streamlit as st
 from sqlalchemy import text
 
+def upload_guia_storage(arquivo, paciente_nome):
+    if arquivo is None:
+        return None
+    try:
+        db_url = st.secrets["DATABASE_URL"]
+        m = re.search(r"postgres\.([a-z0-9]+):", db_url)
+        if not m or "SUPABASE_KEY" not in st.secrets:
+            return None
+        proj_id = m.group(1)
+        supa_url = f"https://{proj_id}.supabase.co"
+        supa_key = st.secrets["SUPABASE_KEY"]
+        ext = arquivo.name.split(".")[-1].lower()
+        safe_name = re.sub(r"[^a-zA-Z0-9]", "_", paciente_nome)[:25]
+        file_path = f"{safe_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{ext}"
+        endpoint = f"{supa_url}/storage/v1/object/guias/{file_path}"
+        headers = {
+            "Authorization": f"Bearer {supa_key}",
+            "apikey": supa_key,
+            "Content-Type": arquivo.type or "application/octet-stream",
+            "x-upsert": "true"
+        }
+        resp = requests.post(endpoint, headers=headers, data=arquivo.getvalue(), timeout=15)
+        if resp.status_code in (200, 201):
+            return f"{supa_url}/storage/v1/object/public/guias/{file_path}"
+        st.warning(f"Aviso ao enviar foto da guia: {resp.text}")
+    except Exception as e:
+        st.warning(f"Não foi possível anexar a foto da guia: {e}")
+    return None
+
 def render_pacientes(engine, is_admin):
-    st.subheader("🧑‍🤝‍🧑 Cadastro e Consulta de Pacientes")
+    st.subheader("🧑‍🤝‍🧑 Pacientes & Controle de Guias")
 
     with engine.connect() as conn:
-        convs_df = pd.read_sql("SELECT DISTINCT convenio FROM tabela_valores ORDER BY convenio", conn)
-    lista_convs = ["PARTICULAR"] + [c for c in convs_df["convenio"].tolist() if c != "PARTICULAR"]
+        pacs_df = pd.read_sql("SELECT id, nome, cpf, telefone, data_nascimento, convenio_padrao, ativo FROM pacientes ORDER BY nome", conn)
+        users_df = pd.read_sql("SELECT id, nome FROM usuarios WHERE ativo = 1 ORDER BY nome", conn)
+        esps_df = pd.read_sql("SELECT id, nome FROM especialidades ORDER BY nome", conn)
+        vals_df = pd.read_sql("SELECT convenio, codigo, descricao, valor FROM tabela_valores ORDER BY convenio, codigo", conn)
 
-    with st.expander("➕ Cadastrar Novo Paciente", expanded=True):
+    lista_convs = ["PARTICULAR"] + [c for c in sorted(vals_df["convenio"].unique().tolist()) if c != "PARTICULAR"]
+
+    tab_guias, tab_cad_pac, tab_lista_pac = st.tabs([
+        "📋 Guias & Histórico",
+        "➕ Cadastrar Paciente",
+        "🔍 Consultar Pacientes"
+    ])
+
+    with tab_guias:
+        with st.expander("➕ Abrir Nova Guia / Pacote de Sessões", expanded=True):
+            if pacs_df[pacs_df["ativo"] == 1].empty:
+                st.info("Cadastre primeiro um paciente na aba **➕ Cadastrar Paciente** ao lado para abrir uma guia.")
+            else:
+                pacs_ativos = pacs_df[pacs_df["ativo"] == 1]
+                c1, c2, c3 = st.columns([2, 1.5, 1.5])
+                pac_sel = c1.selectbox("Paciente *", pacs_ativos["nome"], key="g_pac")
+                pac_row = pacs_ativos[pacs_ativos["nome"] == pac_sel].iloc[0]
+                prof_sel = c2.selectbox("Profissional Responsável *", users_df["nome"], key="g_prof")
+                esp_sel = c3.selectbox("Especialidade *", esps_df["nome"], key="g_esp")
+
+                c4, c5, c6, c7 = st.columns([1.2, 1.8, 1, 0.8])
+                convs_disp = sorted(vals_df["convenio"].unique().tolist())
+                idx_c = convs_disp.index(pac_row["convenio_padrao"]) if pac_row["convenio_padrao"] in convs_disp else 0
+                conv_sel = c4.selectbox("Convênio *", convs_disp, index=idx_c, key="g_conv")
+                cods_filt = vals_df[vals_df["convenio"] == conv_sel]
+                ops_cod = [f"{r['codigo']} - {r['descricao']}" if r['descricao'] else r['codigo'] for _, r in cods_filt.iterrows()]
+                cod_sel = c5.selectbox("Código *", ops_cod, key="g_cod").split(" - ")[0].strip()
+                num_guia = c6.text_input("Nº Guia / Senha", key="g_num")
+                qtd_sessoes = c7.number_input("Qtd. Sessões *", min_value=1, max_value=100, value=10, step=1, key="g_qtd")
+
+                foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia (JPG, PNG ou PDF)", type=["png", "jpg", "jpeg", "pdf"], key="g_foto")
+
+                if st.button("✅ Salvar e Vincular Guia ao Profissional", type="primary"):
+                    url_arq = upload_guia_storage(foto_guia, pac_sel)
+                    pid = int(pac_row["id"])
+                    uid = int(users_df[users_df["nome"] == prof_sel]["id"].iloc[0])
+                    eid = int(esps_df[esps_df["nome"] == esp_sel]["id"].iloc[0])
+                    with engine.begin() as conn:
+                        conn.execute(
+                            text("INSERT INTO guias (paciente_id, usuario_id, especialidade_id, convenio, codigo, numero_guia, qtd_autorizada, arquivo_url) VALUES (:p, :u, :e, :c, :cod, :ng, :qa, :url)"),
+                            {"p": pid, "u": uid, "e": eid, "c": conv_sel, "cod": cod_sel, "ng": num_guia.strip() or None, "qa": int(qtd_sessoes), "url": url_arq}
+                        )
+                    st.success(f"Guia de **{qtd_sessoes} sessões** criada para **{pac_sel}** com **{prof_sel}**!")
+                    st.rerun()
+
+        st.divider()
+        st.markdown("#### 📂 Guias Cadastradas & Detalhes do Atendimento")
+        with engine.connect() as conn:
+            guias_df = pd.read_sql("""
+                SELECT g.id, p.nome AS paciente, u.nome AS profissional, e.nome AS especialidade,
+                       g.convenio, g.codigo, g.numero_guia, g.qtd_realizada, g.qtd_autorizada,
+                       g.arquivo_url, g.status, g.data_criacao
+                FROM guias g
+                JOIN pacientes p ON g.paciente_id = p.id
+                JOIN usuarios u ON g.usuario_id = u.id
+                JOIN especialidades e ON g.especialidade_id = e.id
+                ORDER BY g.status ASC, g.id DESC
+            """, conn)
+
+        if guias_df.empty:
+            st.info("Nenhuma guia cadastrada ainda.")
+        else:
+            df_show = guias_df[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "qtd_realizada", "qtd_autorizada"]].copy()
+            df_show["Progresso"] = df_show["qtd_realizada"].astype(str) + " / " + df_show["qtd_autorizada"].astype(str)
+            df_show = df_show[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "Progresso"]]
+            df_show.columns = ["ID", "Status", "Paciente", "Profissional", "Especialidade", "Convênio", "Nº Guia", "Sessões"]
+            st.dataframe(df_show, use_container_width=True, hide_index=True)
+
+            st.markdown("##### 🔎 Abrir Histórico e Foto de uma Guia")
+            opcoes_g = [f"#{r['id']} - {r['paciente']} ({r['profissional']} | {r['qtd_realizada']}/{r['qtd_autorizada']} sessões)" for _, r in guias_df.iterrows()]
+            g_escolhida = st.selectbox("Selecione a guia para inspecionar:", opcoes_g, key="sel_det_guia")
+            gid = int(g_escolhida.split(" - ")[0].replace("#", ""))
+            g_info = guias_df[guias_df["id"] == gid].iloc[0]
+
+            d1, d2, d3 = st.columns(3)
+            d1.metric("Sessões Realizadas", f"{g_info['qtd_realizada']} de {g_info['qtd_autorizada']}")
+            d2.metric("Sessões Restantes", max(0, int(g_info['qtd_autorizada']) - int(g_info['qtd_realizada'])))
+            d3.metric("Status da Guia", g_info["status"])
+
+            if g_info["arquivo_url"]:
+                st.link_button("📄 Abrir / Visualizar Guia Anexada", g_info["arquivo_url"], type="primary")
+                if not str(g_info["arquivo_url"]).lower().endswith(".pdf"):
+                    with st.expander("🖼️ Pré-visualizar Foto da Guia na Tela"):
+                        st.image(g_info["arquivo_url"], width=450)
+            else:
+                st.caption("Nenhuma foto/PDF anexada nesta guia.")
+                novo_arq = st.file_uploader("Anexar foto/PDF agora (opcional)", type=["png", "jpg", "jpeg", "pdf"], key=f"up_extra_{gid}")
+                if novo_arq and st.button("💾 Salvar Anexo na Guia"):
+                    u_nova = upload_guia_storage(novo_arq, g_info["paciente"])
+                    if u_nova:
+                        with engine.begin() as conn:
+                            conn.execute(text("UPDATE guias SET arquivo_url = :u WHERE id = :id"), {"u": u_nova, "id": gid})
+                        st.success("Guia anexada com sucesso!")
+                        st.rerun()
+
+            with engine.connect() as conn:
+                hist_g = pd.read_sql(text("""
+                    SELECT a.data_atendimento AS Data, u.nome AS Profissional, a.convenio AS Convênio, a.codigo AS Código
+                    FROM atendimentos a
+                    JOIN usuarios u ON a.usuario_id = u.id
+                    WHERE a.guia_id = :gid
+                    ORDER BY a.data_atendimento ASC, a.id ASC
+                """), conn, params={"gid": gid})
+            if not hist_g.empty:
+                hist_g.insert(0, "Sessão", [f"{i+1}ª de {g_info['qtd_autorizada']}" for i in range(len(hist_g))])
+                hist_g["Data"] = pd.to_datetime(hist_g["Data"]).dt.strftime("%d/%m/%Y")
+                st.dataframe(hist_g, use_container_width=True, hide_index=True)
+            else:
+                st.info("Nenhuma sessão realizada nesta guia ainda.")
+
+    with tab_cad_pac:
+        st.markdown("#### Cadastrar Novo Paciente")
         with st.form("form_novo_paciente", clear_on_submit=True):
             c1, c2, c3 = st.columns([2, 1, 1])
             nome = c1.text_input("Nome Completo do Paciente *")
             cpf = c2.text_input("CPF (opcional)")
             telefone = c3.text_input("Telefone / WhatsApp")
-
             c4, c5 = st.columns(2)
-            usar_nasc = c4.checkbox("Informar Data de Nascimento")
-            dt_nasc = c4.date_input("Data de Nascimento", value=date(1990, 1, 1), min_value=date(1920, 1, 1), max_value=date.today(), format="DD/MM/YYYY", disabled=not usar_nasc)
+            dt_nasc = c4.date_input("Data de Nascimento (opcional)", value=None, min_value=date(1920, 1, 1), max_value=date.today(), format="DD/MM/YYYY")
             conv_padrao = c5.selectbox("Convênio Padrão", lista_convs)
 
             if st.form_submit_button("✅ Salvar Paciente", type="primary"):
                 if not nome.strip():
                     st.error("Por favor, informe o nome completo do paciente.")
-                else:
-                    try:
-                        with engine.begin() as conn:
-                            conn.execute(
-                                text("INSERT INTO pacientes (nome, cpf, telefone, data_nascimento, convenio_padrao) VALUES (:n, :cpf, :tel, :dn, :conv)"),
-                                {
-                                    "n": nome.strip().upper(),
-                                    "cpf": cpf.strip() if cpf.strip() else None,
-                                    "tel": telefone.strip() if telefone.strip() else None,
-                                    "dn": dt_nasc if usar_nasc else None,
-                                    "conv": conv_padrao
-                                }
-                            )
-                        st.success(f"Paciente **{nome.strip().upper()}** cadastrado com sucesso!")
-                        st.rerun()
-                    except Exception:
-                        st.error("Já existe um paciente cadastrado com este exato nome.")
-
-    st.divider()
-    st.markdown("#### 📋 Pacientes Cadastrados")
-
-    busca = st.text_input("🔍 Buscar paciente por nome", placeholder="Digite parte do nome para filtrar...")
-
-    with engine.connect() as conn:
-        df_pac = pd.read_sql("SELECT id, nome, cpf, telefone, data_nascimento, convenio_padrao, ativo FROM pacientes ORDER BY nome", conn)
-
-    if df_pac.empty:
-        st.info("Nenhum paciente cadastrado ainda. Use o formulário acima para cadastrar o primeiro!")
-        return
-
-    if busca.strip():
-        df_pac = df_pac[df_pac["nome"].str.contains(busca.strip().upper(), na=False)]
-
-    if is_admin:
-        st.caption("Como administrador, você pode editar dados ou marcar/desmarcar Ativo direto na tabela abaixo.")
-        ed_pac = st.data_editor(
-            df_pac,
-            column_config={
-                "id": st.column_config.NumberColumn("ID", disabled=True),
-                "nome": st.column_config.TextColumn("Nome Completo", required=True),
-                "cpf": st.column_config.TextColumn("CPF"),
-                "telefone": st.column_config.TextColumn("Telefone / WhatsApp"),
-                "data_nascimento": st.column_config.DateColumn("Nascimento", format="DD/MM/YYYY"),
-                "convenio_padrao": st.column_config.SelectboxColumn("Convênio Padrão", options=lista_convs),
-                "ativo": st.column_config.CheckboxColumn("Ativo", default=True)
-            },
-            use_container_width=True,
-            hide_index=True,
-            key="ed_pacientes"
-        )
-        if st.button("💾 Salvar Alterações nos Pacientes", type="primary"):
-            with engine.begin() as conn:
-                for _, r in ed_pac.iterrows():
-                    conn.execute(
-                        text("UPDATE pacientes SET nome = :n, cpf = :cpf, telefone = :tel, data_nascimento = :dn, convenio_padrao = :conv, ativo = :at WHERE id = :id"),
-                        {
-                            "n": str(r["nome"]).strip().upper(),
-                            "cpf": str(r["cpf"]).strip() if pd.notna(r["cpf"]) and str(r["cpf"]).strip() else None,
-                            "tel": str(r["telefone"]).strip() if pd.notna(r["telefone"]) and str(r["telefone"]).strip() else None,
-                            "dn": r["data_nascimento"] if pd.notna(r["data_nascimento"]) else None,
-                            "conv": r["convenio_padrao"],
-                            "at": 1 if r["ativo"] else 0,
-                            "id": int(r["id"])
-                        }
-                    )
-            st.success("Cadastro de pacientes atualizado!")
-            st.rerun()
-    else:
-        df_view = df_pac[df_pac["ativo"] == 1][["nome", "telefone", "convenio_padrao"]].copy()
-        df_view.columns = ["Nome Completo", "Telefone / WhatsApp", "Convênio Padrão"]
-        st.dataframe(df_view, use_container_width=True, hide_index=True)
