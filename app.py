@@ -44,7 +44,24 @@ def init_db():
                 ativo INTEGER DEFAULT 1
             )
         """))
-        conn.execute(text("CREATE TABLE IF NOT EXISTS atendimentos (id SERIAL PRIMARY KEY, data_atendimento DATE NOT NULL, paciente TEXT NOT NULL, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), especialidade_id INTEGER NOT NULL REFERENCES especialidades(id), convenio TEXT NOT NULL, codigo TEXT NOT NULL, valor_bruto REAL NOT NULL, percentual_aplicado REAL NOT NULL, valor_repasse REAL NOT NULL)"))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS guias (
+                id SERIAL PRIMARY KEY,
+                paciente_id INTEGER NOT NULL REFERENCES pacientes(id),
+                usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+                especialidade_id INTEGER NOT NULL REFERENCES especialidades(id),
+                convenio TEXT NOT NULL,
+                codigo TEXT NOT NULL,
+                numero_guia TEXT,
+                qtd_autorizada INTEGER NOT NULL,
+                qtd_realizada INTEGER DEFAULT 0,
+                arquivo_url TEXT,
+                status TEXT DEFAULT 'Ativa',
+                data_criacao DATE DEFAULT CURRENT_DATE
+            )
+        """))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS atendimentos (id SERIAL PRIMARY KEY, data_atendimento DATE NOT NULL, paciente TEXT NOT NULL, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), especialidade_id INTEGER NOT NULL REFERENCES especialidades(id), convenio TEXT NOT NULL, codigo TEXT NOT NULL, valor_bruto REAL NOT NULL, percentual_aplicado REAL NOT NULL, valor_repasse REAL NOT NULL, guia_id INTEGER)"))
+        conn.execute(text("ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS guia_id INTEGER"))
 
 init_db()
 
@@ -88,7 +105,7 @@ with st.sidebar:
     st.caption(f"Perfil: {'Administrador' if is_admin else 'Profissional'}")
     st.divider()
 
-    opcoes_menu = [ "🧑‍🤝‍🧑 Pacientes","📝 Lançar Atendimento"]
+    opcoes_menu = ["🧑‍🤝‍🧑 Pacientes & Guias", "📝 Lançar Atendimento"]
     if is_admin:
         opcoes_menu += ["📈 Faturamento Clínica", "💰 Fechamento & Repasses", "⚙️ Configurações & Tabelas"]
 
@@ -98,12 +115,12 @@ with st.sidebar:
         st.session_state["usuario_logado"] = None
         st.rerun()
 
-if pagina == "📝 Lançar Atendimento":
-    from views.lancamentos import render_lancamentos
-    render_lancamentos(engine, user, is_admin)
-elif pagina == "🧑‍🤝‍🧑 Pacientes":
+if pagina == "🧑‍🤝‍🧑 Pacientes & Guias":
     from views.pacientes import render_pacientes
     render_pacientes(engine, is_admin)
+elif pagina == "📝 Lançar Atendimento":
+    from views.lancamentos import render_lancamentos
+    render_lancamentos(engine, user, is_admin)
 elif pagina == "📈 Faturamento Clínica" and is_admin:
     from views.faturamento import render_faturamento
     render_faturamento(engine)
