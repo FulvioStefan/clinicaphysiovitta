@@ -87,17 +87,38 @@ def render_lancamentos(engine, user, is_admin):
                 st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada!")
                 st.rerun()
 
-    st.divider()
+        st.divider()
     st.markdown("#### 📋 Últimos Atendimentos Registrados")
     with engine.connect() as conn:
         if prof_id is None:
-            hist_df = pd.read_sql('SELECT a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30', conn)
+            hist_df = pd.read_sql('SELECT a.id AS "ID", a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código", a.guia_id FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30', conn)
         else:
-            hist_df = pd.read_sql(text('SELECT a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": prof_id})
+            hist_df = pd.read_sql(text('SELECT a.id AS "ID", a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código", a.guia_id FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": prof_id})
 
     if not hist_df.empty:
         hist_df["Data"] = pd.to_datetime(hist_df["Data"]).dt.strftime("%d/%m/%Y")
-        st.dataframe(hist_df, use_container_width=True, hide_index=True)
+        st.dataframe(hist_df.drop(columns=["guia_id"]), use_container_width=True, hide_index=True)
+
+        with st.expander("🗑️ Excluir / Estornar um Atendimento Lançado por Engano"):
+            opcoes_exc = [
+                f"#{r['ID']} | {r['Data']} — {r['Paciente']} ({r['Profissional']} | {r['Especialidade']})"
+                for _, r in hist_df.iterrows()
+            ]
+            sel_exc = st.selectbox("Selecione o atendimento para excluir:", opcoes_exc, key="sel_exc_lanc")
+            aid_exc = int(sel_exc.split(" | ")[0].replace("#", ""))
+            row_exc = hist_df[hist_df["ID"] == aid_exc].iloc[0]
+
+            if st.button("Confirmar Exclusão do Atendimento", type="primary", key="btn_exc_lanc"):
+                with engine.begin() as conn:
+                    conn.execute(text("DELETE FROM atendimentos WHERE id = :id"), {"id": aid_exc})
+                    if pd.notna(row_exc["guia_id"]):
+                        conn.execute(
+                            text("UPDATE guias SET qtd_realizada = GREATEST(0, qtd_realizada - 1), status = 'Ativa' WHERE id = :gid"),
+                            {"gid": int(row_exc["guia_id"])}
+                        )
+                st.success(f"Atendimento **#{aid_exc}** excluído e saldo da guia estornado!")
+                st.rerun()
     else:
         st.info("Nenhum atendimento lançado ainda para este filtro.")
+
 
