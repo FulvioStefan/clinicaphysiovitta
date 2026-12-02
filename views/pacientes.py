@@ -38,6 +38,28 @@ def render_pacientes(engine, is_admin):
         esps_df = pd.read_sql("SELECT id, nome FROM especialidades ORDER BY nome", conn)
         vals_df = pd.read_sql("SELECT convenio, codigo, descricao, valor FROM tabela_valores ORDER BY convenio, codigo", conn)
         pil_df = pd.read_sql("SELECT * FROM tabela_pilates ORDER BY forma_pagamento DESC, faixa_etaria DESC, periodo, frequencia", conn)
+        alertas_pil = pd.read_sql("""
+            SELECT g.id, p.nome AS paciente, p.telefone, u.nome AS profissional, g.codigo,
+                   g.qtd_realizada, g.qtd_autorizada, g.data_inicio, g.data_vencimento
+            FROM guias g
+            JOIN pacientes p ON g.paciente_id = p.id
+            JOIN usuarios u ON g.usuario_id = u.id
+            WHERE g.status = 'Ativa' AND g.convenio = 'PILATES'
+              AND g.data_vencimento IS NOT NULL
+              AND g.data_vencimento <= (CURRENT_DATE + INTERVAL '20 days')
+            ORDER BY g.data_vencimento ASC
+        """, conn)
+
+    if is_admin and not alertas_pil.empty:
+        with st.container(border=True):
+            st.warning(f"🔔 **Renovações Próximas — Pilates ({len(alertas_pil)} contrato(s) vencendo em até 20 dias)**")
+            hoje_dt = date.today()
+            for _, al in alertas_pil.iterrows():
+                venc_dt = pd.to_datetime(al["data_vencimento"]).date()
+                dias_rest = (venc_dt - hoje_dt).days
+                status_dias = f"Vence hoje ({venc_dt.strftime('%d/%m/%Y')})" if dias_rest == 0 else (f"Vencido há {abs(dias_rest)} dia(s) ({venc_dt.strftime('%d/%m/%Y')})" if dias_rest < 0 else f"Vence em **{venc_dt.strftime('%d/%m/%Y')}** (faltam **{dias_rest} dias**)")
+                tel_txt = f" | WhatsApp: **{al['telefone']}**" if pd.notna(al["telefone"]) and str(al["telefone"]).strip() else ""
+                st.markdown(f"• **{al['paciente']}** — *{al['codigo']}* — {status_dias} — Aulas: `{al['qtd_realizada']}/{al['qtd_autorizada']}`{tel_txt}")
 
     lista_convs = ["PARTICULAR"] + [c for c in sorted(vals_df["convenio"].unique().tolist()) if c != "PARTICULAR"]
     tab_guias, tab_cad_pac, tab_lista_pac = st.tabs(["📋 Guias & Histórico", "➕ Cadastrar Paciente", "🔍 Consultar Pacientes"])
@@ -63,18 +85,22 @@ def render_pacientes(engine, is_admin):
                     freq_sel = p4.selectbox("Frequência *", ["1x por semana", "2x por semana", "3x por semana"], key="g_pil_freq")
 
                     match_pil = pil_df[(pil_df["faixa_etaria"] == faixa_sel) & (pil_df["forma_pagamento"] == pag_sel) & (pil_df["periodo"] == per_sel) & (pil_df["frequencia"] == freq_sel)]
-                    val_sugerido = float(match_pil.iloc[0]["valor"]) if not match_pil.empty else 0.0
-                    aulas_sugeridas = int(match_pil.iloc[0]["aulas_mes"]) if not match_pil.empty else 8
+                    val_mensal_tab = float(match_pil.iloc[0]["valor"]) if not match_pil.empty else 0.0
+                    aulas_mes_tab = int(match_pil.iloc[0]["aulas_mes"]) if not match_pil.empty else 8
+
+                    mult_meses = 6 if per_sel == "Semestral" else (3 if per_sel == "Trimestral" else 1)
+                    val_sugerido = round(val_mensal_tab * mult_meses, 2)
+                    aulas_sugeridas = aulas_mes_tab * mult_meses
 
                     if is_admin:
                         v1, v2, v3 = st.columns(3)
-                        valor_pacote_final = v1.number_input("Valor do Plano (R$) *", min_value=0.0, value=val_sugerido, step=5.0, format="%.2f", key=f"g_pil_val_{faixa_sel}_{pag_sel}_{per_sel}_{freq_sel}")
-                        qtd_sessoes = v2.number_input("Aulas no Mês *", min_value=1, max_value=31, value=aulas_sugeridas, step=1, key=f"g_qtd_pil_{freq_sel}")
+                        valor_pacote_final = v1.number_input("Valor do Plano (R$) *", min_value=0.0, value=val_sugerido, step=10.0, format="%.2f", key=f"g_pil_val_{faixa_sel}_{pag_sel}_{per_sel}_{freq_sel}")
+                        qtd_sessoes = v2.number_input("Total de Aulas no Período *", min_value=1, max_value=200, value=aulas_sugeridas, step=1, key=f"g_qtd_pil_{per_sel}_{freq_sel}")
                         num_guia = v3.text_input("Observação / Contrato (opcional)", key="g_num_pil")
                     else:
                         v1, v2 = st.columns(2)
                         valor_pacote_final = val_sugerido
-                        qtd_sessoes = v1.number_input("Aulas no Mês *", min_value=1, max_value=31, value=aulas_sugeridas, step=1, key=f"g_qtd_pil_{freq_sel}")
+                        qtd_sessoes = v1.number_input("Total de Aulas no Período *", min_value=1, max_value=200, value=aulas_sugeridas, step=1, key=f"g_qtd_pil_{per_sel}_{freq_sel}")
                         num_guia = v2.text_input("Observação / Contrato (opcional)", key="g_num_pil")
 
                     conv_sel = "PILATES"
@@ -107,15 +133,16 @@ def render_pacientes(engine, is_admin):
         st.divider()
         st.markdown("#### 📂 Guias Cadastradas & Detalhes do Atendimento")
         with engine.connect() as conn:
-            guias_df = pd.read_sql("SELECT g.id, p.nome AS paciente, u.nome AS profissional, e.nome AS especialidade, g.convenio, g.codigo, g.numero_guia, g.qtd_realizada, g.qtd_autorizada, g.arquivo_url, g.status FROM guias g JOIN pacientes p ON g.paciente_id = p.id JOIN usuarios u ON g.usuario_id = u.id JOIN especialidades e ON g.especialidade_id = e.id ORDER BY g.status ASC, g.id DESC", conn)
+            guias_df = pd.read_sql("SELECT g.id, p.nome AS paciente, u.nome AS profissional, e.nome AS especialidade, g.convenio, g.codigo, g.numero_guia, g.qtd_realizada, g.qtd_autorizada, g.arquivo_url, g.status, g.data_inicio, g.data_vencimento FROM guias g JOIN pacientes p ON g.paciente_id = p.id JOIN usuarios u ON g.usuario_id = u.id JOIN especialidades e ON g.especialidade_id = e.id ORDER BY g.status ASC, g.id DESC", conn)
 
         if guias_df.empty:
             st.info("Nenhuma guia cadastrada ainda.")
         else:
-            df_show = guias_df[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "qtd_realizada", "qtd_autorizada"]].copy()
+            df_show = guias_df[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "qtd_realizada", "qtd_autorizada", "data_vencimento"]].copy()
             df_show["Progresso"] = df_show["qtd_realizada"].astype(str) + " / " + df_show["qtd_autorizada"].astype(str)
-            df_show = df_show[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "Progresso"]]
-            df_show.columns = ["ID", "Status", "Paciente", "Profissional", "Especialidade", "Convênio", "Nº Guia", "Sessões"]
+            df_show["Vencimento"] = pd.to_datetime(df_show["data_vencimento"]).dt.strftime("%d/%m/%Y").fillna("-")
+            df_show = df_show[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "Progresso", "Vencimento"]]
+            df_show.columns = ["ID", "Status", "Paciente", "Profissional", "Especialidade", "Convênio", "Nº Guia", "Sessões", "Vencimento"]
             st.dataframe(df_show, use_container_width=True, hide_index=True)
 
             st.markdown("##### 🔎 Abrir Histórico e Foto de uma Guia")
@@ -204,5 +231,4 @@ def render_pacientes(engine, is_admin):
             df_v = df_f[df_f["ativo"] == 1][["nome", "telefone", "convenio_padrao"]].copy()
             df_v.columns = ["Nome Completo", "Telefone / WhatsApp", "Convênio Padrão"]
             st.dataframe(df_v, use_container_width=True, hide_index=True)
-
 
