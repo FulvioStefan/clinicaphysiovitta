@@ -94,9 +94,9 @@ def render_lancamentos(engine, user, is_admin):
     st.markdown("#### 📋 Últimos Atendimentos Registrados")
     with engine.connect() as conn:
         if is_admin:
-            hist_df = pd.read_sql("SELECT a.data_atendimento AS Data, u.nome AS Profissional, a.paciente AS Paciente, e.nome AS Especialidade, a.convenio AS Convênio, a.codigo AS Código FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30", conn)
+            hist_df = pd.read_sql('SELECT a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30', conn)
         else:
-            hist_df = pd.read_sql(text("SELECT a.data_atendimento AS Data, a.paciente AS Paciente, e.nome AS Especialidade, a.convenio AS Convênio, a.codigo AS Código FROM atendimentos a JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30"), conn, params={"u": user["id"]})
+            hist_df = pd.read_sql(text('SELECT a.data_atendimento AS "Data", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": user["id"]})
 
     if not hist_df.empty:
         hist_df["Data"] = pd.to_datetime(hist_df["Data"]).dt.strftime("%d/%m/%Y")
