@@ -26,6 +26,52 @@ def get_engine():
     return create_engine(url, pool_pre_ping=True)
 
 engine = get_engine()
+@st.cache_resource
+def init_db():
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE IF NOT EXISTS usuarios (id SERIAL PRIMARY KEY, nome TEXT NOT NULL, login TEXT UNIQUE NOT NULL, senha_hash TEXT NOT NULL, perfil TEXT NOT NULL, ativo INTEGER DEFAULT 1)"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS especialidades (id SERIAL PRIMARY KEY, nome TEXT UNIQUE NOT NULL)"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS regras_repasse (id SERIAL PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), especialidade_id INTEGER NOT NULL REFERENCES especialidades(id), percentual REAL NOT NULL, UNIQUE(usuario_id, especialidade_id))"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS tabela_valores (id SERIAL PRIMARY KEY, convenio TEXT NOT NULL, codigo TEXT NOT NULL, descricao TEXT, valor REAL NOT NULL, UNIQUE(convenio, codigo))"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS tabela_pilates (id SERIAL PRIMARY KEY, faixa_etaria TEXT NOT NULL, forma_pagamento TEXT NOT NULL, periodo TEXT NOT NULL, frequencia TEXT NOT NULL, aulas_mes INTEGER NOT NULL, valor REAL NOT NULL)"))
+        conn.execute(text("CREATE TABLE IF NOT EXISTS atendimentos (id SERIAL PRIMARY KEY, data_atendimento DATE NOT NULL, paciente TEXT NOT NULL, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), especialidade_id INTEGER NOT NULL REFERENCES especialidades(id), convenio TEXT NOT NULL, codigo TEXT NOT NULL, valor_bruto REAL NOT NULL, percentual_aplicado REAL NOT NULL, valor_repasse REAL NOT NULL)"))
+        if conn.execute(text("SELECT COUNT(*) FROM tabela_pilates")).scalar() == 0:
+            planos = [
+                ("Menor 60 anos", "Cartão de Crédito", "Mensal", "1x por semana", 4, 187.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Mensal", "2x por semana", 8, 271.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Mensal", "3x por semana", 12, 364.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Trimestral", "1x por semana", 4, 168.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Trimestral", "2x por semana", 8, 244.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Trimestral", "3x por semana", 12, 335.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Semestral", "1x por semana", 4, 150.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Semestral", "2x por semana", 8, 225.00),
+                ("Menor 60 anos", "Cartão de Crédito", "Semestral", "3x por semana", 12, 301.00),
+                ("Maior 60 anos", "Cartão de Crédito", "Mensal", "1x por semana", 4, 173.00),
+                ("Maior 60 anos", "Cartão de Crédito", "Mensal", "2x por semana", 8, 255.00),
+                ("Maior 60 anos", "Cartão de Crédito", "Trimestral", "1x por semana", 4, 156.00),
+                ("Maior 60 anos", "Cartão de Crédito", "Trimestral", "2x por semana", 8, 229.00),
+                ("Maior 60 anos", "Cartão de Crédito", "Semestral", "1x por semana", 4, 140.00),
+                ("Maior 60 anos", "Cartão de Crédito", "Semestral", "2x por semana", 8, 208.00),
+                ("Menor 60 anos", "Boleto / PIX", "Mensal", "1x por semana", 4, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Mensal", "2x por semana", 8, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Mensal", "3x por semana", 12, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Trimestral", "1x por semana", 4, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Trimestral", "2x por semana", 8, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Trimestral", "3x por semana", 12, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Semestral", "1x por semana", 4, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Semestral", "2x por semana", 8, 0.00),
+                ("Menor 60 anos", "Boleto / PIX", "Semestral", "3x por semana", 12, 0.00),
+                ("Maior 60 anos", "Boleto / PIX", "Mensal", "1x por semana", 4, 0.00),
+                ("Maior 60 anos", "Boleto / PIX", "Mensal", "2x por semana", 8, 0.00),
+                ("Maior 60 anos", "Boleto / PIX", "Trimestral", "1x por semana", 4, 0.00),
+                ("Maior 60 anos", "Boleto / PIX", "Trimestral", "2x por semana", 8, 0.00),
+                ("Maior 60 anos", "Boleto / PIX", "Semestral", "1x por semana", 4, 0.00),
+                ("Maior 60 anos", "Boleto / PIX", "Semestral", "2x por semana", 8, 0.00),
+            ]
+            for fe, fp, p, fr, am, v in planos:
+                conn.execute(text("INSERT INTO tabela_pilates (faixa_etaria, forma_pagamento, periodo, frequencia, aulas_mes, valor) VALUES (:fe, :fp, :p, :fr, :am, :v)"), {"fe": fe, "fp": fp, "p": p, "fr": fr, "am": am, "v": v})
+
+init_db()
 
 def hash_senha(s):
     return hashlib.sha256(s.encode()).hexdigest()
