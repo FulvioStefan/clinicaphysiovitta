@@ -59,15 +59,30 @@ def render_configuracoes(engine):
                         st.error("Este login já está em uso.")
 
         with engine.connect() as conn:
-            df_usr = pd.read_sql("SELECT id, nome, login, perfil, ativo FROM usuarios ORDER BY nome", conn)
+            df_usr = pd.read_sql("SELECT id, nome, login, telefone, perfil, ativo FROM usuarios ORDER BY nome", conn)
 
-        ed_usr = st.data_editor(df_usr, column_config={"id": st.column_config.NumberColumn("ID", disabled=True), "nome": st.column_config.TextColumn("Nome Completo", required=True), "login": st.column_config.TextColumn("Login", required=True), "perfil": st.column_config.SelectboxColumn("Perfil", options=["profissional", "admin"], required=True), "ativo": st.column_config.CheckboxColumn("Ativo", default=True)}, use_container_width=True, hide_index=True, key="ed_usuarios")
+        ed_usr = st.data_editor(
+            df_usr,
+            column_config={
+                "id": st.column_config.NumberColumn("ID", disabled=True),
+                "nome": st.column_config.TextColumn("Nome Completo", required=True),
+                "login": st.column_config.TextColumn("Login", required=True),
+                "telefone": st.column_config.TextColumn("WhatsApp (DDD + Número)"),
+                "perfil": st.column_config.SelectboxColumn("Perfil", options=["profissional", "admin"], required=True),
+                "ativo": st.column_config.CheckboxColumn("Ativo", default=True)
+            },
+            use_container_width=True,
+            hide_index=True,
+            key="ed_usuarios"
+        )
         if st.button("💾 Salvar Alterações nos Usuários", type="primary"):
             with engine.begin() as conn:
                 for _, r in ed_usr.iterrows():
-                    conn.execute(text("UPDATE usuarios SET nome = :n, login = :l, perfil = :p, ativo = :a WHERE id = :id"), {"n": str(r["nome"]).strip(), "l": str(r["login"]).strip().lower(), "p": r["perfil"], "a": 1 if r["ativo"] else 0, "id": int(r["id"])})
+                    tel_u = str(r["telefone"]).strip() if pd.notna(r["telefone"]) and str(r["telefone"]).strip() else None
+                    conn.execute(text("UPDATE usuarios SET nome = :n, login = :l, telefone = :tel, perfil = :p, ativo = :a WHERE id = :id"), {"n": str(r["nome"]).strip(), "l": str(r["login"]).strip().lower(), "tel": tel_u, "p": r["perfil"], "a": 1 if r["ativo"] else 0, "id": int(r["id"])})
             st.success("Usuários atualizados!")
             st.rerun()
+
 
         with st.expander("🔑 Redefinir Senha de um Usuário"):
             with st.form("form_reset_senha", clear_on_submit=True):
