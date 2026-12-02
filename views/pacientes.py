@@ -193,6 +193,17 @@ def render_pacientes(engine, is_admin):
                 st.dataframe(hist_g, use_container_width=True, hide_index=True)
             else:
                 st.info("Nenhuma sessão realizada nesta guia ainda.")
+            if is_admin:
+                with st.expander("🗑️ Excluir esta Guia"):
+                    st.warning(f"Atenção: isso removerá permanentemente a guia **#{gid} - {g_info['paciente']}**.")
+                    if int(g_info["qtd_realizada"]) > 0:
+                        st.caption("Esta guia já possui atendimentos registrados. Ao excluí-la, os atendimentos vinculados também serão apagados.")
+                    if st.button(f"Confirmar Exclusão da Guia #{gid}", type="primary", key=f"del_guia_{gid}"):
+                        with engine.begin() as conn:
+                            conn.execute(text("DELETE FROM atendimentos WHERE guia_id = :gid"), {"gid": gid})
+                            conn.execute(text("DELETE FROM guias WHERE id = :gid"), {"gid": gid})
+                        st.session_state["msg_sucesso_guia"] = f"🗑️ Guia **#{gid}** excluída com sucesso!"
+                        st.rerun()
 
     with tab_cad_pac:
         st.markdown("#### Cadastrar Novo Paciente")
