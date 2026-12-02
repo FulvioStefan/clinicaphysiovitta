@@ -39,8 +39,8 @@ def render_pacientes(engine, is_admin):
         vals_df = pd.read_sql("SELECT convenio, codigo, descricao, valor FROM tabela_valores ORDER BY convenio, codigo", conn)
         pil_df = pd.read_sql("SELECT * FROM tabela_pilates ORDER BY forma_pagamento DESC, faixa_etaria DESC, periodo, frequencia", conn)
         alertas_pil = pd.read_sql("""
-            SELECT g.id, p.nome AS paciente, p.telefone, u.nome AS profissional, g.codigo,
-                   g.qtd_realizada, g.qtd_autorizada, g.data_inicio, g.data_vencimento
+            SELECT g.id, g.paciente_id, g.usuario_id, g.especialidade_id, p.nome AS paciente, p.telefone,
+                   u.nome AS profissional, g.codigo, g.qtd_realizada, g.qtd_autorizada, g.valor_pacote, g.data_vencimento
             FROM guias g
             JOIN pacientes p ON g.paciente_id = p.id
             JOIN usuarios u ON g.usuario_id = u.id
@@ -49,6 +49,7 @@ def render_pacientes(engine, is_admin):
               AND g.data_vencimento <= (CURRENT_DATE + INTERVAL '20 days')
             ORDER BY g.data_vencimento ASC
         """, conn)
+        admins_wpp = pd.read_sql("SELECT nome, telefone FROM usuarios WHERE perfil = 'admin' AND ativo = 1 AND telefone IS NOT NULL AND TRIM(telefone) <> '' ORDER BY nome", conn)
 
     if is_admin and not alertas_pil.empty:
         with st.container(border=True):
@@ -58,8 +59,39 @@ def render_pacientes(engine, is_admin):
                 venc_dt = pd.to_datetime(al["data_vencimento"]).date()
                 dias_rest = (venc_dt - hoje_dt).days
                 status_dias = f"Vence hoje ({venc_dt.strftime('%d/%m/%Y')})" if dias_rest == 0 else (f"Vencido há {abs(dias_rest)} dia(s) ({venc_dt.strftime('%d/%m/%Y')})" if dias_rest < 0 else f"Vence em **{venc_dt.strftime('%d/%m/%Y')}** (faltam **{dias_rest} dias**)")
-                tel_txt = f" | WhatsApp: **{al['telefone']}**" if pd.notna(al["telefone"]) and str(al["telefone"]).strip() else ""
-                st.markdown(f"• **{al['paciente']}** — *{al['codigo']}* — {status_dias} — Aulas: `{al['qtd_realizada']}/{al['qtd_autorizada']}`{tel_txt}")
+                val_txt = f" | Valor: **R$ {float(al['valor_pacote']):,.2f}**" if pd.notna(al["valor_pacote"]) else ""
+                tel_pac = str(al["telefone"]).strip() if pd.notna(al["telefone"]) and str(al["telefone"]).strip() else "Não cadastrado"
+
+                c_info, c_wpp, c_ren, c_enc = st.columns([3.3, 1.5, 1.2, 1.1])
+                c_info.markdown(f"**{al['paciente']}** — *{al['codigo']}*<br>{status_dias} — Aulas: `{al['qtd_realizada']}/{al['qtd_autorizada']}`{val_txt} | Tel. Aluno: `{tel_pac}`", unsafe_allow_html=True)
+
+                if not admins_wpp.empty:
+                    for _, adm in admins_wpp.iterrows():
+                        tel_adm = re.sub(r"\D", "", str(adm["telefone"]))
+                        if len(tel_adm) >= 10:
+                            if not tel_adm.startswith("55"):
+                                tel_adm = "55" + tel_adm
+                            primeiro_adm = str(adm["nome"]).split()[0].title()
+                            msg_adm = urllib.parse.quote(f"🔔 Lembrete Physio Vitta ({primeiro_adm}): O plano de Pilates de {al['paciente']} ({al['codigo']}) vence em {venc_dt.strftime('%d/%m/%Y')}. WhatsApp do aluno: {tel_pac}.")
+                            c_wpp.link_button(f"📲 Avisar {primeiro_adm}", f"https://wa.me{tel_adm}?text={msg_adm}", use_container_width=True)
+                else:
+                    c_wpp.caption("Cadastre WhatsApp do Admin em Config.")
+
+                if c_ren.button("🔄 Renovar", key=f"ren_pil_{al['id']}", use_container_width=True):
+                    with engine.begin() as conn:
+                        conn.execute(text("UPDATE guias SET status = 'Concluída' WHERE id = :id"), {"id": int(al["id"])})
+                        conn.execute(
+                            text("INSERT INTO guias (paciente_id, usuario_id, especialidade_id, convenio, codigo, qtd_autorizada, valor_pacote) VALUES (:p, :u, :e, 'PILATES', :cod, :qa, :vp)"),
+                            {"p": int(al["paciente_id"]), "u": int(al["usuario_id"]), "e": int(al["especialidade_id"]), "cod": al["codigo"], "qa": int(al["qtd_autorizada"]), "vp": float(al["valor_pacote"]) if pd.notna(al["valor_pacote"]) else None}
+                        )
+                    st.session_state["msg_sucesso_guia"] = f"🔄 Plano de **{al['paciente']}** renovado com sucesso!"
+                    st.rerun()
+
+                if c_enc.button("⏹️ Encerrar", key=f"enc_pil_{al['id']}", use_container_width=True):
+                    with engine.begin() as conn:
+                        conn.execute(text("UPDATE guias SET status = 'Concluída' WHERE id = :id"), {"id": int(al["id"])})
+                    st.session_state["msg_sucesso_guia"] = f"⏹️ Contrato de **{al['paciente']}** encerrado."
+                    st.rerun()
 
     lista_convs = ["PARTICULAR"] + [c for c in sorted(vals_df["convenio"].unique().tolist()) if c != "PARTICULAR"]
     tab_guias, tab_cad_pac, tab_lista_pac = st.tabs(["📋 Guias & Histórico", "➕ Cadastrar Paciente", "🔍 Consultar Pacientes"])
