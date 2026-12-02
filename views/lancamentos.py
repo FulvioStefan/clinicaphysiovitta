@@ -22,9 +22,12 @@ def render_lancamentos(engine, user, is_admin):
         """, conn)
 
     col1, col2 = st.columns(2)
+    prof_id = None
     if is_admin:
-        prof_nome = col1.selectbox("Profissional que atendeu hoje", usuarios_df["nome"], key="lanc_prof")
-        prof_id = int(usuarios_df[usuarios_df["nome"] == prof_nome]["id"].iloc[0])
+        opcoes_prof = ["TODOS OS PROFISSIONAIS"] + usuarios_df["nome"].tolist()
+        prof_nome = col1.selectbox("Profissional que atendeu hoje", opcoes_prof, key="lanc_prof")
+        if prof_nome != "TODOS OS PROFISSIONAIS":
+            prof_id = int(usuarios_df[usuarios_df["nome"] == prof_nome]["id"].iloc[0])
     else:
         col1.text_input("Profissional", value=user["nome"], disabled=True)
         prof_id = user["id"]
@@ -33,73 +36,74 @@ def render_lancamentos(engine, user, is_admin):
 
     if guias_ativas.empty:
         st.info("Nenhuma guia ativa cadastrada no momento. Cadastre uma guia na tela **🧑‍🤝‍🧑 Pacientes & Guias** para iniciar os lançamentos.")
-        return
-
-    mostrar_todos = st.checkbox("Mostrar também pacientes de outros profissionais (cobertura / substituição)", value=False)
-    guias_filtradas = guias_ativas if (mostrar_todos or is_admin) else guias_ativas[guias_ativas["usuario_id"] == prof_id]
-
-    if guias_filtradas.empty:
-        st.warning("Você não possui pacientes com guias ativas vinculadas ao seu nome no momento. Marque a caixa acima para ver pacientes de outros colegas ou solicite à recepção a abertura da guia.")
     else:
-        opcoes_guia = [
-            f"#{r['id']} | {r['paciente']} — {r['especialidade']} ({r['convenio']} | {r['qtd_realizada']}/{r['qtd_autorizada']} sessões)"
-            for _, r in guias_filtradas.iterrows()
-        ]
-        sel_str = st.selectbox("Selecione o Paciente / Guia Ativa *", opcoes_guia, key="lanc_guia_sel")
-        gid = int(sel_str.split(" | ")[0].replace("#", ""))
-        g = guias_filtradas[guias_filtradas["id"] == gid].iloc[0]
+        mostrar_todos = st.checkbox("Mostrar também pacientes de outros profissionais (cobertura / substituição)", value=False)
+        if mostrar_todos or prof_id is None:
+            guias_filtradas = guias_ativas
+        else:
+            guias_filtradas = guias_ativas[guias_ativas["usuario_id"] == prof_id]
 
-        proxima_sessao = int(g["qtd_realizada"]) + 1
-        faltam = max(0, int(g["qtd_autorizada"]) - proxima_sessao)
+        if guias_filtradas.empty:
+            st.warning("Não há pacientes com guias ativas vinculadas a este profissional no momento. Marque a caixa acima para ver pacientes de outros colegas.")
+        else:
+            opcoes_guia = [
+                f"#{r['id']} | {r['paciente']} — {r['especialidade']} ({r['convenio']} | {r['qtd_realizada']}/{r['qtd_autorizada']} sessões)"
+                for _, r in guias_filtradas.iterrows()
+            ]
+            sel_str = st.selectbox("Selecione o Paciente / Guia Ativa *", opcoes_guia, key="lanc_guia_sel")
+            gid = int(sel_str.split(" | ")[0].replace("#", ""))
+            g = guias_filtradas[guias_filtradas["id"] == gid].iloc[0]
 
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Sessão Atual", f"{proxima_sessao}ª de {g['qtd_autorizada']}")
-        m2.metric("Faltarão Após Hoje", f"{faltam} sessões")
-        m3.metric("Convênio / Código", f"{g['convenio']} ({g['codigo']})")
-        m4.metric("Profissional Titular", g["prof_titular"])
+            proxima_sessao = int(g["qtd_realizada"]) + 1
+            faltam = max(0, int(g["qtd_autorizada"]) - proxima_sessao)
 
-        if g["arquivo_url"]:
-            st.link_button("📄 Ver Guia Anexada", g["arquivo_url"])
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Sessão Atual", f"{proxima_sessao}ª de {g['qtd_autorizada']}")
+            m2.metric("Faltarão Após Hoje", f"{faltam} sessões")
+            m3.metric("Convênio / Código", f"{g['convenio']} ({g['codigo']})")
+            m4.metric("Profissional Titular", g["prof_titular"])
 
-        if st.button("✅ Registrar Sessão Realizada", type="primary"):
-            val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == g["codigo"])]
-            val_bruto = float(val_match.iloc[0]["valor"]) if not val_match.empty else 0.0
+            if g["arquivo_url"]:
+                st.link_button("📄 Ver Guia Anexada", g["arquivo_url"])
 
-            with engine.begin() as conn:
-                regra = conn.execute(
-                    text("SELECT percentual FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"),
-                    {"u": prof_id, "e": int(g["especialidade_id"])}
-                ).fetchone()
-                perc = float(regra[0]) if regra else 0.0
+            if prof_id is None:
+                st.info("👆 Selecione um profissional específico na lista acima para habilitar o registro da sessão.")
+            elif st.button("✅ Registrar Sessão Realizada", type="primary"):
+                val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == g["codigo"])]
+                val_bruto = float(val_match.iloc[0]["valor"]) if not val_match.empty else 0.0
 
-                conn.execute(
-                    text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"),
-                    {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc, "vr": val_bruto * (perc / 100.0), "gid": gid}
-                )
+                with engine.begin() as conn:
+                    regra = conn.execute(
+                        text("SELECT percentual FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"),
+                        {"u": prof_id, "e": int(g["especialidade_id"])}
+                    ).fetchone()
+                    perc = float(regra[0]) if regra else 0.0
 
-                nova_qtd = int(g["qtd_realizada"]) + 1
-                novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
-                conn.execute(
-                    text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"),
-                    {"nq": nova_qtd, "st": novo_status, "gid": gid}
-                )
+                    conn.execute(
+                        text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"),
+                        {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc, "vr": val_bruto * (perc / 100.0), "gid": gid}
+                    )
 
-            if novo_status == "Concluída":
-                st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada! Guia **CONCLUÍDA** automaticamente.")
-            else:
-                st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada! Restam **{int(g['qtd_autorizada']) - nova_qtd}** sessões.")
-            st.rerun()
+                    nova_qtd = int(g["qtd_realizada"]) + 1
+                    novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
+                    conn.execute(
+                        text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"),
+                        {"nq": nova_qtd, "st": novo_status, "gid": gid}
+                    )
+
+                st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada!")
+                st.rerun()
 
     st.divider()
     st.markdown("#### 📋 Últimos Atendimentos Registrados")
     with engine.connect() as conn:
-        if is_admin:
+        if prof_id is None:
             hist_df = pd.read_sql('SELECT a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30', conn)
         else:
-            hist_df = pd.read_sql(text('SELECT a.data_atendimento AS "Data", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": user["id"]})
+            hist_df = pd.read_sql(text('SELECT a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código" FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": prof_id})
 
     if not hist_df.empty:
         hist_df["Data"] = pd.to_datetime(hist_df["Data"]).dt.strftime("%d/%m/%Y")
         st.dataframe(hist_df, use_container_width=True, hide_index=True)
     else:
-        st.info("Nenhum atendimento lançado ainda.")
+        st.info("Nenhum atendimento lançado ainda para este filtro.")
