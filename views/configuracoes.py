@@ -101,9 +101,27 @@ def render_configuracoes(engine):
                 st.rerun()
 
         with engine.connect() as conn:
-            df_regras = pd.read_sql(text('SELECT u.nome AS Profissional, e.nome AS Especialidade, r.percentual AS "Repasse (%)" FROM regras_repasse r JOIN usuarios u ON r.usuario_id = u.id JOIN especialidades e ON r.especialidade_id = e.id ORDER BY u.nome, e.nome'), conn)
+            df_regras = pd.read_sql(text('SELECT r.id, u.nome AS "Profissional", e.nome AS "Especialidade", r.percentual AS "Repasse (%)" FROM regras_repasse r JOIN usuarios u ON r.usuario_id = u.id JOIN especialidades e ON r.especialidade_id = e.id ORDER BY u.nome, e.nome'), conn)
         if not df_regras.empty:
-            st.dataframe(df_regras, use_container_width=True, hide_index=True)
+            ed_regras = st.data_editor(
+                df_regras,
+                column_config={
+                    "id": st.column_config.NumberColumn("ID", disabled=True),
+                    "Profissional": st.column_config.TextColumn("Profissional", disabled=True),
+                    "Especialidade": st.column_config.TextColumn("Especialidade", disabled=True),
+                    "Repasse (%)": st.column_config.NumberColumn("Repasse (%)", min_value=0.0, max_value=100.0, step=1.0, format="%.2f", required=True)
+                },
+                use_container_width=True,
+                hide_index=True,
+                key="ed_regras"
+            )
+            if st.button("💾 Salvar Alterações nos Repasses", type="primary"):
+                with engine.begin() as conn:
+                    for _, r in ed_regras.iterrows():
+                        conn.execute(text('UPDATE regras_repasse SET percentual = :p WHERE id = :id'), {"p": float(r["Repasse (%)"]), "id": int(r["id"])})
+                st.success("Percentuais de repasse atualizados!")
+                st.rerun()
+
 
     with tab_esp:
         st.markdown("#### Especialidades da Clínica")
