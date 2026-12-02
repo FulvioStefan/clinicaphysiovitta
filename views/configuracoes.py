@@ -26,7 +26,6 @@ def render_configuracoes(engine):
 
     with tab_pil:
         st.markdown("#### Tabela de Valores - Pilates")
-        st.caption("Preencha os valores de Boleto / PIX ou edite qualquer plano diretamente na tabela abaixo.")
         with engine.connect() as conn:
             df_pil = pd.read_sql("SELECT id, faixa_etaria, forma_pagamento, periodo, frequencia, aulas_mes, valor FROM tabela_pilates ORDER BY forma_pagamento DESC, faixa_etaria DESC, periodo, frequencia", conn)
         ed_pil = st.data_editor(df_pil, column_config={"id": st.column_config.NumberColumn("ID", disabled=True), "faixa_etaria": st.column_config.SelectboxColumn("Faixa Etária", options=["Menor 60 anos", "Maior 60 anos"], required=True), "forma_pagamento": st.column_config.SelectboxColumn("Pagamento", options=["Cartão de Crédito", "Boleto / PIX"], required=True), "periodo": st.column_config.SelectboxColumn("Período", options=["Mensal", "Trimestral", "Semestral"], required=True), "frequencia": st.column_config.SelectboxColumn("Frequência", options=["1x por semana", "2x por semana", "3x por semana"], required=True), "aulas_mes": st.column_config.NumberColumn("Aulas/Mês", min_value=1, max_value=31, step=1, required=True), "valor": st.column_config.NumberColumn("Valor Mensal (R$)", min_value=0.0, format="%.2f", required=True)}, num_rows="dynamic", use_container_width=True, hide_index=True, key="ed_pilates")
@@ -38,6 +37,7 @@ def render_configuracoes(engine):
                         conn.execute(text("INSERT INTO tabela_pilates (faixa_etaria, forma_pagamento, periodo, frequencia, aulas_mes, valor) VALUES (:fe, :fp, :p, :fr, :am, :v)"), {"fe": r["faixa_etaria"], "fp": r["forma_pagamento"], "p": r["periodo"], "fr": r["frequencia"], "am": int(r["aulas_mes"]), "v": float(r["valor"])})
             st.success("Tabela de Pilates atualizada!")
             st.rerun()
+
     with tab_usr:
         st.markdown("#### Cadastro de Usuários / Profissionais")
         with st.form("novo_usuario", clear_on_submit=True):
@@ -86,47 +86,31 @@ def render_configuracoes(engine):
             esps_todas = pd.read_sql("SELECT id, nome FROM especialidades ORDER BY nome", conn)
 
         st.divider()
-        st.markdown("#### ⚙️ Configurar Percentual de Repasse por Profissional e Especialidade")
+        st.markdown("#### ⚙️ Configurar Percentual de Repasse e Imposto NF")
         with st.form("form_regra_repasse"):
-            rc1, rc2, rc3 = st.columns(3)
+            rc1, rc2, rc3, rc4 = st.columns(4)
             r_prof = rc1.selectbox("Profissional", users_ativos["nome"], key="regra_prof")
             r_esp = rc2.selectbox("Especialidade", esps_todas["nome"], key="regra_esp")
-            r_perc = rc3.number_input("Percentual do Profissional (%)", min_value=0.0, max_value=100.0, value=50.0, step=5.0)
+            r_imp = rc3.number_input("Imposto NF (%)", min_value=0.0, max_value=100.0, value=0.0, step=0.5)
+            r_perc = rc4.number_input("Repasse Líquido (%)", min_value=0.0, max_value=100.0, value=50.0, step=5.0)
             if st.form_submit_button("Salvar Regra de Repasse", type="primary"):
                 uid = int(users_ativos[users_ativos["nome"] == r_prof]["id"].iloc[0])
                 eid = int(esps_todas[esps_todas["nome"] == r_esp]["id"].iloc[0])
                 with engine.begin() as conn:
-                    conn.execute(text("INSERT INTO regras_repasse (usuario_id, especialidade_id, percentual) VALUES (:u, :e, :p) ON CONFLICT (usuario_id, especialidade_id) DO UPDATE SET percentual = EXCLUDED.percentual"), {"u": uid, "e": eid, "p": r_perc})
-                st.success(f"Regra salva: {r_prof} recebe {r_perc:.0f}% em {r_esp}.")
+                    conn.execute(text("INSERT INTO regras_repasse (usuario_id, especialidade_id, percentual, imposto_nf) VALUES (:u, :e, :p, :imp) ON CONFLICT (usuario_id, especialidade_id) DO UPDATE SET percentual = EXCLUDED.percentual, imposto_nf = EXCLUDED.imposto_nf"), {"u": uid, "e": eid, "p": r_perc, "imp": r_imp})
+                st.success(f"Regra salva para {r_prof} em {r_esp}.")
                 st.rerun()
 
         with engine.connect() as conn:
-            df_regras = pd.read_sql(text('SELECT r.id, u.nome AS "Profissional", e.nome AS "Especialidade", r.percentual AS "Repasse (%)" FROM regras_repasse r JOIN usuarios u ON r.usuario_id = u.id JOIN especialidades e ON r.especialidade_id = e.id ORDER BY u.nome, e.nome'), conn)
-        if not df_regras.empty:
-            with engine.connect() as conn:
             df_regras = pd.read_sql(text('SELECT r.id, u.nome AS "Profissional", e.nome AS "Especialidade", COALESCE(r.imposto_nf, 0.0) AS "Imposto NF (%)", r.percentual AS "Repasse Líquido (%)" FROM regras_repasse r JOIN usuarios u ON r.usuario_id = u.id JOIN especialidades e ON r.especialidade_id = e.id ORDER BY u.nome, e.nome'), conn)
         if not df_regras.empty:
-            ed_regras = st.data_editor(
-                df_regras,
-                column_config={
-                    "id": st.column_config.NumberColumn("ID", disabled=True),
-                    "Profissional": st.column_config.TextColumn("Profissional", disabled=True),
-                    "Especialidade": st.column_config.TextColumn("Especialidade", disabled=True),
-                    "Imposto NF (%)": st.column_config.NumberColumn("Imposto NF (%)", min_value=0.0, max_value=100.0, step=0.5, format="%.2f", required=True),
-                    "Repasse Líquido (%)": st.column_config.NumberColumn("Repasse Líquido (%)", min_value=0.0, max_value=100.0, step=1.0, format="%.2f", required=True)
-                },
-                use_container_width=True,
-                hide_index=True,
-                key="ed_regras"
-            )
+            ed_regras = st.data_editor(df_regras, column_config={"id": st.column_config.NumberColumn("ID", disabled=True), "Profissional": st.column_config.TextColumn("Profissional", disabled=True), "Especialidade": st.column_config.TextColumn("Especialidade", disabled=True), "Imposto NF (%)": st.column_config.NumberColumn("Imposto NF (%)", min_value=0.0, max_value=100.0, step=0.5, format="%.2f", required=True), "Repasse Líquido (%)": st.column_config.NumberColumn("Repasse Líquido (%)", min_value=0.0, max_value=100.0, step=1.0, format="%.2f", required=True)}, use_container_width=True, hide_index=True, key="ed_regras")
             if st.button("💾 Salvar Alterações nos Repasses", type="primary"):
                 with engine.begin() as conn:
                     for _, r in ed_regras.iterrows():
                         conn.execute(text('UPDATE regras_repasse SET imposto_nf = :imp, percentual = :p WHERE id = :id'), {"imp": float(r["Imposto NF (%)"]), "p": float(r["Repasse Líquido (%)"]), "id": int(r["id"])})
                 st.success("Percentuais e impostos de repasse atualizados!")
                 st.rerun()
-
-
 
     with tab_esp:
         st.markdown("#### Especialidades da Clínica")
