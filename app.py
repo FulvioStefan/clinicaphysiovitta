@@ -62,6 +62,8 @@ def init_db():
         """))
         conn.execute(text("CREATE TABLE IF NOT EXISTS atendimentos (id SERIAL PRIMARY KEY, data_atendimento DATE NOT NULL, paciente TEXT NOT NULL, usuario_id INTEGER NOT NULL REFERENCES usuarios(id), especialidade_id INTEGER NOT NULL REFERENCES especialidades(id), convenio TEXT NOT NULL, codigo TEXT NOT NULL, valor_bruto REAL NOT NULL, percentual_aplicado REAL NOT NULL, valor_repasse REAL NOT NULL, guia_id INTEGER)"))
         conn.execute(text("ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS guia_id INTEGER"))
+        conn.execute(text("ALTER TABLE guias ADD COLUMN IF NOT EXISTS valor_pacote REAL"))
+
 
 init_db()
 
