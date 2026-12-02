@@ -183,7 +183,7 @@ if is_admin:
                     st.success("Registro excluído!")
                     st.rerun()
 
-       with abas[2]:
+    with abas[2]:
         st.subheader("Tabela de Convênios, Códigos e Valores")
         with engine.connect() as conn:
             df_val = pd.read_sql("SELECT id, convenio, codigo, descricao, valor FROM tabela_valores ORDER BY convenio, codigo", conn)
