@@ -1,84 +1,3 @@
-import hashlib
-import pandas as pd
-import streamlit as st
-from sqlalchemy import text
-
-def hash_senha(s):
-    return hashlib.sha256(s.encode()).hexdigest()
-
-def render_configuracoes(engine):
-    st.subheader("⚙️ Configurações e Tabelas da Clínica")
-
-    tab_conv, tab_pil, tab_usr, tab_esp = st.tabs([
-        "💲 Tabela Convênios",
-        "🧘‍♀️ Tabela Pilates",
-        "👥 Usuários & Repasses",
-        "🏷️ Especialidades"
-    ])
-
-    with tab_conv:
-        st.markdown("#### Tabela de Convênios, Códigos e Valores")
-        with engine.connect() as conn:
-            df_val = pd.read_sql("SELECT id, convenio, codigo, descricao, valor FROM tabela_valores ORDER BY convenio, codigo", conn)
-        ed_val = st.data_editor(
-            df_val,
-            column_config={
-                "id": st.column_config.NumberColumn("ID", disabled=True),
-                "convenio": st.column_config.TextColumn("Convênio", required=True),
-                "codigo": st.column_config.TextColumn("Código", required=True),
-                "descricao": st.column_config.TextColumn("Descrição"),
-                "valor": st.column_config.NumberColumn("Valor Sessão (R$)", min_value=0.0, format="%.2f", required=True)
-            },
-            num_rows="dynamic",
-            use_container_width=True,
-            hide_index=True,
-            key="ed_val"
-        )
-        if st.button("💾 Salvar Alterações na Tabela de Valores", type="primary"):
-            with engine.begin() as conn:
-                conn.execute(text("DELETE FROM tabela_valores"))
-                for _, r in ed_val.iterrows():
-                    if pd.notna(r["convenio"]) and pd.notna(r["codigo"]) and pd.notna(r["valor"]):
-                        conn.execute(
-                            text("INSERT INTO tabela_valores (convenio, codigo, descricao, valor) VALUES (:c, :cod, :d, :v)"),
-                            {"c": str(r["convenio"]).strip().upper(), "cod": str(r["codigo"]).strip(), "d": str(r["descricao"] or "").strip(), "v": float(r["valor"])}
-                        )
-            st.success("Tabela de convênios atualizada!")
-            st.rerun()
-
-    with tab_pil:
-        st.markdown("#### Tabela de Valores - Pilates")
-        st.caption("Preencha os valores de Boleto / PIX ou edite qualquer plano diretamente na tabela abaixo.")
-        with engine.connect() as conn:
-            df_pil = pd.read_sql("SELECT id, faixa_etaria, forma_pagamento, periodo, frequencia, aulas_mes, valor FROM tabela_pilates ORDER BY forma_pagamento DESC, faixa_etaria DESC, periodo, frequencia", conn)
-        ed_pil = st.data_editor(
-            df_pil,
-            column_config={
-                "id": st.column_config.NumberColumn("ID", disabled=True),
-                "faixa_etaria": st.column_config.SelectboxColumn("Faixa Etária", options=["Menor 60 anos", "Maior 60 anos"], required=True),
-                "forma_pagamento": st.column_config.SelectboxColumn("Pagamento", options=["Cartão de Crédito", "Boleto / PIX"], required=True),
-                "periodo": st.column_config.SelectboxColumn("Período", options=["Mensal", "Trimestral", "Semestral"], required=True),
-                "frequencia": st.column_config.SelectboxColumn("Frequência", options=["1x por semana", "2x por semana", "3x por semana"], required=True),
-                "aulas_mes": st.column_config.NumberColumn("Aulas/Mês", min_value=1, max_value=31, step=1, required=True),
-                "valor": st.column_config.NumberColumn("Valor Mensal (R$)", min_value=0.0, format="%.2f", required=True)
-            },
-            num_rows="dynamic",
-            use_container_width=True,
-            hide_index=True,
-            key="ed_pilates"
-        )
-        if st.button("💾 Salvar Tabela de Pilates", type="primary"):
-            with engine.begin() as conn:
-                conn.execute(text("DELETE FROM tabela_pilates"))
-                for _, r in ed_pil.iterrows():
-                    if pd.notna(r["faixa_etaria"]) and pd.notna(r["valor"]):
-                        conn.execute(
-                            text("INSERT INTO tabela_pilates (faixa_etaria, forma_pagamento, periodo, frequencia, aulas_mes, valor) VALUES (:fe, :fp, :p, :fr, :am, :v)"),
-                            {"fe": r["faixa_etaria"], "fp": r["forma_pagamento"], "p": r["periodo"], "fr": r["frequencia"], "am": int(r["aulas_mes"]), "v": float(r["valor"])}
-                        )
-            st.success("Tabela de Pilates atualizada!")
-            st.rerun()
-
     with tab_usr:
         st.markdown("#### Cadastro de Usuários / Profissionais")
         with st.form("novo_usuario", clear_on_submit=True):
@@ -103,7 +22,47 @@ def render_configuracoes(engine):
                         st.error("Este login já está em uso.")
 
         with engine.connect() as conn:
-            st.dataframe(pd.read_sql("SELECT id, nome AS Nome, login AS Login, perfil AS Perfil, ativo AS Ativo FROM usuarios ORDER BY nome", conn), use_container_width=True, hide_index=True)
+            df_usr = pd.read_sql("SELECT id, nome, login, perfil, ativo FROM usuarios ORDER BY nome", conn)
+
+        st.caption("Edite nome, login, perfil ou marque/desmarque Ativo diretamente na tabela abaixo:")
+        ed_usr = st.data_editor(
+            df_usr,
+            column_config={
+                "id": st.column_config.NumberColumn("ID", disabled=True),
+                "nome": st.column_config.TextColumn("Nome Completo", required=True),
+                "login": st.column_config.TextColumn("Login de Acesso", required=True),
+                "perfil": st.column_config.SelectboxColumn("Perfil", options=["profissional", "admin"], required=True),
+                "ativo": st.column_config.CheckboxColumn("Ativo", default=True)
+            },
+            use_container_width=True,
+            hide_index=True,
+            key="ed_usuarios"
+        )
+        if st.button("💾 Salvar Alterações nos Usuários", type="primary"):
+            with engine.begin() as conn:
+                for _, r in ed_usr.iterrows():
+                    conn.execute(
+                        text("UPDATE usuarios SET nome = :n, login = :l, perfil = :p, ativo = :a WHERE id = :id"),
+                        {"n": str(r["nome"]).strip(), "l": str(r["login"]).strip().lower(), "p": r["perfil"], "a": 1 if r["ativo"] else 0, "id": int(r["id"])}
+                    )
+            st.success("Usuários atualizados com sucesso!")
+            st.rerun()
+
+        with st.expander("🔑 Redefinir Senha de um Usuário"):
+            with st.form("form_reset_senha", clear_on_submit=True):
+                s1, s2 = st.columns(2)
+                usr_senha = s1.selectbox("Selecione o Usuário", df_usr["nome"], key="sel_reset_usr")
+                nova_senha = s2.text_input("Nova Senha", type="password")
+                if st.form_submit_button("Alterar Senha"):
+                    if not nova_senha.strip():
+                        st.error("Digite a nova senha.")
+                    else:
+                        uid_s = int(df_usr[df_usr["nome"] == usr_senha]["id"].iloc[0])
+                        with engine.begin() as conn:
+                            conn.execute(text("UPDATE usuarios SET senha_hash = :s WHERE id = :id"), {"s": hash_senha(nova_senha), "id": uid_s})
+                        st.success(f"Senha de **{usr_senha}** atualizada!")
+
+        with engine.connect() as conn:
             users_ativos = pd.read_sql("SELECT id, nome FROM usuarios WHERE ativo = 1 ORDER BY nome", conn)
             esps_todas = pd.read_sql("SELECT id, nome FROM especialidades ORDER BY nome", conn)
 
