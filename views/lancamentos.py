@@ -63,14 +63,18 @@ def render_lancamentos(engine, user, is_admin):
             m3.metric("Convênio / Código", f"{g['convenio']} ({g['codigo']})")
             m4.metric("Profissional Titular", g["prof_titular"])
 
-            if g["arquivo_url"]:
+            if pd.notna(g["arquivo_url"]) and str(g["arquivo_url"]).strip():
                 st.link_button("📄 Ver Guia Anexada", g["arquivo_url"])
 
             if prof_id is None:
                 st.info("👆 Selecione um profissional específico na lista acima para habilitar o registro da sessão.")
             elif st.button("✅ Registrar Sessão Realizada", type="primary"):
+            if g["convenio"] == "PILATES" and pd.notna(g.get("valor_pacote")) and int(g["qtd_autorizada"]) > 0:
+                val_bruto = float(g["valor_pacote"]) / int(g["qtd_autorizada"])
+            else:
                 val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == g["codigo"])]
                 val_bruto = float(val_match.iloc[0]["valor"]) if not val_match.empty else 0.0
+
 
                 with engine.begin() as conn:
                     regra = conn.execute(
