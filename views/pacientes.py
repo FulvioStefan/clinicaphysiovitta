@@ -83,14 +83,20 @@ def render_pacientes(engine, is_admin):
                     val_sugerido = float(match_pil.iloc[0]["valor"]) if not match_pil.empty else 0.0
                     aulas_sugeridas = int(match_pil.iloc[0]["aulas_mes"]) if not match_pil.empty else 8
 
-                    v1, v2, v3 = st.columns(3)
-                    valor_mensal_pil = v1.number_input("Valor Mensal do Plano (R$) *", min_value=0.0, value=val_sugerido, step=5.0, format="%.2f", key="g_pil_val")
-                    qtd_sessoes = v2.number_input("Aulas no Mês *", min_value=1, max_value=31, value=aulas_sugeridas, step=1, key="g_qtd_pil")
-                    num_guia = v3.text_input("Observação / Contrato (opcional)", key="g_num_pil")
+                    if is_admin:
+                        v1, v2, v3 = st.columns(3)
+                        valor_pacote_final = v1.number_input("Valor do Plano (R$) *", min_value=0.0, value=val_sugerido, step=5.0, format="%.2f", key=f"g_pil_val_{faixa_sel}_{pag_sel}_{per_sel}_{freq_sel}")
+                        qtd_sessoes = v2.number_input("Aulas no Mês *", min_value=1, max_value=31, value=aulas_sugeridas, step=1, key=f"g_qtd_pil_{freq_sel}")
+                        num_guia = v3.text_input("Observação / Contrato (opcional)", key="g_num_pil")
+                    else:
+                        v1, v2 = st.columns(2)
+                        valor_pacote_final = val_sugerido
+                        qtd_sessoes = v1.number_input("Aulas no Mês *", min_value=1, max_value=31, value=aulas_sugeridas, step=1, key=f"g_qtd_pil_{freq_sel}")
+                        num_guia = v2.text_input("Observação / Contrato (opcional)", key="g_num_pil")
 
                     conv_sel = "PILATES"
                     cod_sel = f"{per_sel} | {freq_sel} ({pag_sel})"
-                    valor_pacote_final = valor_mensal_pil
+
                 else:
                     c4, c5, c6, c7 = st.columns([1.2, 1.8, 1, 0.8])
                     convs_disp = sorted(vals_df["convenio"].unique().tolist())
