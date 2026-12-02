@@ -153,7 +153,7 @@ def render_pacientes(engine, is_admin):
             d2.metric("Sessões Restantes", max(0, int(g_info['qtd_autorizada']) - int(g_info['qtd_realizada'])))
             d3.metric("Status da Guia", g_info["status"])
 
-            if g_info["arquivo_url"]:
+            if pd.notna(g_info["arquivo_url"]) and str(g_info["arquivo_url"]).strip():
                 st.link_button("📄 Abrir / Visualizar Guia Anexada", g_info["arquivo_url"], type="primary")
                 if not str(g_info["arquivo_url"]).lower().endswith(".pdf"):
                     with st.expander("🖼️ Pré-visualizar Foto da Guia na Tela"):
