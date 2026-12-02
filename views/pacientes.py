@@ -36,6 +36,8 @@ def upload_guia_storage(arquivo, paciente_nome):
 
 def render_pacientes(engine, is_admin):
     st.subheader("🧑‍🤝‍🧑 Pacientes & Controle de Guias")
+        if "msg_sucesso_guia" in st.session_state:
+        st.success(st.session_state.pop("msg_sucesso_guia"))
 
     with engine.connect() as conn:
         pacs_df = pd.read_sql("SELECT id, nome, cpf, telefone, data_nascimento, convenio_padrao, ativo FROM pacientes ORDER BY nome", conn)
@@ -121,8 +123,10 @@ def render_pacientes(engine, is_admin):
                             text("INSERT INTO guias (paciente_id, usuario_id, especialidade_id, convenio, codigo, numero_guia, qtd_autorizada, arquivo_url, valor_pacote) VALUES (:p, :u, :e, :c, :cod, :ng, :qa, :url, :vp)"),
                             {"p": pid, "u": uid, "e": eid, "c": conv_sel, "cod": cod_sel, "ng": num_guia.strip() or None, "qa": int(qtd_sessoes), "url": url_arq, "vp": valor_pacote_final}
                         )
-                    st.success(f"Guia/Plano de **{qtd_sessoes} sessões** criado para **{pac_sel}** com **{prof_sel}**!")
+                    st.session_state["msg_sucesso_guia"] = f"✅ Guia/Plano de **{qtd_sessoes} sessões** criado com sucesso para **{pac_sel}** com **{prof_sel}**!"
+                    st.toast("Guia salva com sucesso!", icon="✅")
                     st.rerun()
+                    
 
 
         st.divider()
