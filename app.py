@@ -88,7 +88,7 @@ with st.sidebar:
     st.caption(f"Perfil: {'Administrador' if is_admin else 'Profissional'}")
     st.divider()
 
-    opcoes_menu = ["📝 Lançar Atendimento", "🧑‍🤝‍🧑 Pacientes"]
+    opcoes_menu = [ "🧑‍🤝‍🧑 Pacientes","📝 Lançar Atendimento"]
     if is_admin:
         opcoes_menu += ["📈 Faturamento Clínica", "💰 Fechamento & Repasses", "⚙️ Configurações & Tabelas"]
 
