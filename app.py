@@ -66,6 +66,8 @@ def init_db():
         conn.execute(text("ALTER TABLE regras_repasse ADD COLUMN IF NOT EXISTS imposto_nf REAL DEFAULT 0.0"))
         conn.execute(text("ALTER TABLE guias ADD COLUMN IF NOT EXISTS data_inicio DATE"))
         conn.execute(text("ALTER TABLE guias ADD COLUMN IF NOT EXISTS data_vencimento DATE"))
+        conn.execute(text("ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telefone TEXT"))
+
 
 
 
