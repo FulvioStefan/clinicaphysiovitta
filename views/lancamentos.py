@@ -12,7 +12,7 @@ def render_lancamentos(engine, user, is_admin):
         guias_ativas = pd.read_sql("""
             SELECT g.id, g.paciente_id, p.nome AS paciente, g.usuario_id, u.nome AS prof_titular,
                    g.especialidade_id, e.nome AS especialidade, g.convenio, g.codigo,
-                   g.numero_guia, g.qtd_realizada, g.qtd_autorizada, g.arquivo_url
+                   g.numero_guia, g.qtd_realizada, g.qtd_autorizada, g.arquivo_url, g.valor_pacote
             FROM guias g
             JOIN pacientes p ON g.paciente_id = p.id
             JOIN usuarios u ON g.usuario_id = u.id
@@ -38,18 +38,12 @@ def render_lancamentos(engine, user, is_admin):
         st.info("Nenhuma guia ativa cadastrada no momento. Cadastre uma guia na tela **🧑‍🤝‍🧑 Pacientes & Guias** para iniciar os lançamentos.")
     else:
         mostrar_todos = st.checkbox("Mostrar também pacientes de outros profissionais (cobertura / substituição)", value=False)
-        if mostrar_todos or prof_id is None:
-            guias_filtradas = guias_ativas
-        else:
-            guias_filtradas = guias_ativas[guias_ativas["usuario_id"] == prof_id]
+        guias_filtradas = guias_ativas if (mostrar_todos or prof_id is None) else guias_ativas[guias_ativas["usuario_id"] == prof_id]
 
         if guias_filtradas.empty:
             st.warning("Não há pacientes com guias ativas vinculadas a este profissional no momento. Marque a caixa acima para ver pacientes de outros colegas.")
         else:
-            opcoes_guia = [
-                f"#{r['id']} | {r['paciente']} — {r['especialidade']} ({r['convenio']} | {r['qtd_realizada']}/{r['qtd_autorizada']} sessões)"
-                for _, r in guias_filtradas.iterrows()
-            ]
+            opcoes_guia = [f"#{r['id']} | {r['paciente']} — {r['especialidade']} ({r['convenio']} | {r['qtd_realizada']}/{r['qtd_autorizada']} sessões)" for _, r in guias_filtradas.iterrows()]
             sel_str = st.selectbox("Selecione o Paciente / Guia Ativa *", opcoes_guia, key="lanc_guia_sel")
             gid = int(sel_str.split(" | ")[0].replace("#", ""))
             g = guias_filtradas[guias_filtradas["id"] == gid].iloc[0]
@@ -69,36 +63,26 @@ def render_lancamentos(engine, user, is_admin):
             if prof_id is None:
                 st.info("👆 Selecione um profissional específico na lista acima para habilitar o registro da sessão.")
             elif st.button("✅ Registrar Sessão Realizada", type="primary"):
-            if g["convenio"] == "PILATES" and pd.notna(g.get("valor_pacote")) and int(g["qtd_autorizada"]) > 0:
-                val_bruto = float(g["valor_pacote"]) / int(g["qtd_autorizada"])
-            else:
-                val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == g["codigo"])]
-                val_bruto = float(val_match.iloc[0]["valor"]) if not val_match.empty else 0.0
-
+                if g["convenio"] == "PILATES" and pd.notna(g.get("valor_pacote")) and int(g["qtd_autorizada"]) > 0:
+                    val_bruto = float(g["valor_pacote"]) / int(g["qtd_autorizada"])
+                else:
+                    val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == g["codigo"])]
+                    val_bruto = float(val_match.iloc[0]["valor"]) if not val_match.empty else 0.0
 
                 with engine.begin() as conn:
-                    regra = conn.execute(
-                        text("SELECT percentual, COALESCE(imposto_nf, 0.0) FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"),
-                        {"u": prof_id, "e": int(g["especialidade_id"])}
-                    ).fetchone()
+                    regra = conn.execute(text("SELECT percentual, COALESCE(imposto_nf, 0.0) FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"), {"u": prof_id, "e": int(g["especialidade_id"])}).fetchone()
                     perc = float(regra[0]) if regra else 0.0
-                    imp = float(regra[1]) if (regra and g["convenio"] != "PARTICULAR") else 0.0
+                    imp = float(regra[1]) if regra else 0.0
 
                     base_liquida = val_bruto * (1.0 - imp / 100.0)
                     val_repasse = round(base_liquida * (perc / 100.0), 2)
                     perc_efetivo = round((val_repasse / val_bruto) * 100.0, 2) if val_bruto > 0 else perc
 
-                    conn.execute(
-                        text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"),
-                        {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid}
-                    )
+                    conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid})
 
                     nova_qtd = int(g["qtd_realizada"]) + 1
                     novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
-                    conn.execute(
-                        text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"),
-                        {"nq": nova_qtd, "st": novo_status, "gid": gid}
-                    )
+                    conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "gid": gid})
 
                 st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada!")
                 st.rerun()
@@ -116,3 +100,4 @@ def render_lancamentos(engine, user, is_admin):
         st.dataframe(hist_df, use_container_width=True, hide_index=True)
     else:
         st.info("Nenhum atendimento lançado ainda para este filtro.")
+
