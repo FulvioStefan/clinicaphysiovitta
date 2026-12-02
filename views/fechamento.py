@@ -16,15 +16,17 @@ def render_fechamento(engine):
     data_fim = col3.date_input("Data Final", value=hoje, format="DD/MM/YYYY", key="fech_fim")
 
     q_rel = """
-        SELECT 
-            a.id AS ID,
-            a.data_atendimento AS Data,
-            u.nome AS Profissional,
-            a.paciente AS Paciente,
-            e.nome AS Especialidade,
-            a.convenio AS Convênio,
-            a.codigo AS Código,
+        SELECT                      
+            a.id AS "ID",
+            a.data_atendimento AS "Data",
+            u.nome AS "Profissional",
+            a.paciente AS "Paciente",
+            e.nome AS "Especialidade",
+            a.convenio AS "Convênio",
+            a.codigo AS "Código",
             a.valor_bruto AS "Valor Clínica (R$)",
+            a.percentual_aplicado AS "Repasse (%)",
+            a.valor_repasse AS "Valor Profissional (R$)",
             a.percentual_aplicado AS "Repasse (%)",
             a.valor_repasse AS "Valor Profissional (R$)"
         FROM atendimentos a
