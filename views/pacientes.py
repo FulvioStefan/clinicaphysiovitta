@@ -42,6 +42,8 @@ def render_pacientes(engine, is_admin):
         users_df = pd.read_sql("SELECT id, nome FROM usuarios WHERE ativo = 1 ORDER BY nome", conn)
         esps_df = pd.read_sql("SELECT id, nome FROM especialidades ORDER BY nome", conn)
         vals_df = pd.read_sql("SELECT convenio, codigo, descricao, valor FROM tabela_valores ORDER BY convenio, codigo", conn)
+        pil_df = pd.read_sql("SELECT * FROM tabela_pilates ORDER BY forma_pagamento DESC, faixa_etaria DESC, periodo, frequencia", conn)
+
 
     lista_convs = ["PARTICULAR"] + [c for c in sorted(vals_df["convenio"].unique().tolist()) if c != "PARTICULAR"]
 
@@ -63,17 +65,45 @@ def render_pacientes(engine, is_admin):
                 prof_sel = c2.selectbox("Profissional Responsável *", users_df["nome"], key="g_prof")
                 esp_sel = c3.selectbox("Especialidade *", esps_df["nome"], key="g_esp")
 
-                c4, c5, c6, c7 = st.columns([1.2, 1.8, 1, 0.8])
-                convs_disp = sorted(vals_df["convenio"].unique().tolist())
-                idx_c = convs_disp.index(pac_row["convenio_padrao"]) if pac_row["convenio_padrao"] in convs_disp else 0
-                conv_sel = c4.selectbox("Convênio *", convs_disp, index=idx_c, key="g_conv")
-                cods_filt = vals_df[vals_df["convenio"] == conv_sel]
-                ops_cod = [f"{r['codigo']} - {r['descricao']}" if r['descricao'] else r['codigo'] for _, r in cods_filt.iterrows()]
-                cod_sel = c5.selectbox("Código *", ops_cod, key="g_cod").split(" - ")[0].strip()
-                num_guia = c6.text_input("Nº Guia / Senha", key="g_num")
-                qtd_sessoes = c7.number_input("Qtd. Sessões *", min_value=1, max_value=100, value=10, step=1, key="g_qtd")
+                eh_pilates = esp_sel.strip().upper() == "PILATES"
 
-                foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia (JPG, PNG ou PDF)", type=["png", "jpg", "jpeg", "pdf"], key="g_foto")
+                if eh_pilates and not pil_df.empty:
+                    p1, p2, p3, p4 = st.columns([1.2, 1.3, 1.1, 1.2])
+                    faixa_sel = p1.selectbox("Faixa Etária *", pil_df["faixa_etaria"].unique(), key="g_pil_faixa")
+                    pag_sel = p2.selectbox("Pagamento *", pil_df["forma_pagamento"].unique(), key="g_pil_pag")
+                    per_sel = p3.selectbox("Plano / Período *", ["Mensal", "Trimestral", "Semestral"], key="g_pil_per")
+                    freq_sel = p4.selectbox("Frequência *", ["1x por semana", "2x por semana", "3x por semana"], key="g_pil_freq")
+
+                    match_pil = pil_df[
+                        (pil_df["faixa_etaria"] == faixa_sel) &
+                        (pil_df["forma_pagamento"] == pag_sel) &
+                        (pil_df["periodo"] == per_sel) &
+                        (pil_df["frequencia"] == freq_sel)
+                    ]
+                    val_sugerido = float(match_pil.iloc[0]["valor"]) if not match_pil.empty else 0.0
+                    aulas_sugeridas = int(match_pil.iloc[0]["aulas_mes"]) if not match_pil.empty else 8
+
+                    v1, v2, v3 = st.columns(3)
+                    valor_mensal_pil = v1.number_input("Valor Mensal do Plano (R$) *", min_value=0.0, value=val_sugerido, step=5.0, format="%.2f", key="g_pil_val")
+                    qtd_sessoes = v2.number_input("Aulas no Mês *", min_value=1, max_value=31, value=aulas_sugeridas, step=1, key="g_qtd_pil")
+                    num_guia = v3.text_input("Observação / Contrato (opcional)", key="g_num_pil")
+
+                    conv_sel = "PILATES"
+                    cod_sel = f"{per_sel} | {freq_sel} ({pag_sel})"
+                    valor_pacote_final = valor_mensal_pil
+                else:
+                    c4, c5, c6, c7 = st.columns([1.2, 1.8, 1, 0.8])
+                    convs_disp = sorted(vals_df["convenio"].unique().tolist())
+                    idx_c = convs_disp.index(pac_row["convenio_padrao"]) if pac_row["convenio_padrao"] in convs_disp else 0
+                    conv_sel = c4.selectbox("Convênio *", convs_disp, index=idx_c, key="g_conv")
+                    cods_filt = vals_df[vals_df["convenio"] == conv_sel]
+                    ops_cod = [f"{r['codigo']} - {r['descricao']}" if r['descricao'] else r['codigo'] for _, r in cods_filt.iterrows()]
+                    cod_sel = c5.selectbox("Código *", ops_cod, key="g_cod").split(" - ")[0].strip()
+                    num_guia = c6.text_input("Nº Guia / Senha", key="g_num")
+                    qtd_sessoes = c7.number_input("Qtd. Sessões *", min_value=1, max_value=100, value=10, step=1, key="g_qtd")
+                    valor_pacote_final = None
+
+                foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia / Contrato (JPG, PNG ou PDF)", type=["png", "jpg", "jpeg", "pdf"], key="g_foto")
 
                 if st.button("✅ Salvar e Vincular Guia ao Profissional", type="primary"):
                     url_arq = upload_guia_storage(foto_guia, pac_sel)
@@ -82,11 +112,12 @@ def render_pacientes(engine, is_admin):
                     eid = int(esps_df[esps_df["nome"] == esp_sel]["id"].iloc[0])
                     with engine.begin() as conn:
                         conn.execute(
-                            text("INSERT INTO guias (paciente_id, usuario_id, especialidade_id, convenio, codigo, numero_guia, qtd_autorizada, arquivo_url) VALUES (:p, :u, :e, :c, :cod, :ng, :qa, :url)"),
-                            {"p": pid, "u": uid, "e": eid, "c": conv_sel, "cod": cod_sel, "ng": num_guia.strip() or None, "qa": int(qtd_sessoes), "url": url_arq}
+                            text("INSERT INTO guias (paciente_id, usuario_id, especialidade_id, convenio, codigo, numero_guia, qtd_autorizada, arquivo_url, valor_pacote) VALUES (:p, :u, :e, :c, :cod, :ng, :qa, :url, :vp)"),
+                            {"p": pid, "u": uid, "e": eid, "c": conv_sel, "cod": cod_sel, "ng": num_guia.strip() or None, "qa": int(qtd_sessoes), "url": url_arq, "vp": valor_pacote_final}
                         )
-                    st.success(f"Guia de **{qtd_sessoes} sessões** criada para **{pac_sel}** com **{prof_sel}**!")
+                    st.success(f"Guia/Plano de **{qtd_sessoes} sessões** criado para **{pac_sel}** com **{prof_sel}**!")
                     st.rerun()
+
 
         st.divider()
         st.markdown("#### 📂 Guias Cadastradas & Detalhes do Atendimento")
