@@ -103,13 +103,17 @@ def render_configuracoes(engine):
         with engine.connect() as conn:
             df_regras = pd.read_sql(text('SELECT r.id, u.nome AS "Profissional", e.nome AS "Especialidade", r.percentual AS "Repasse (%)" FROM regras_repasse r JOIN usuarios u ON r.usuario_id = u.id JOIN especialidades e ON r.especialidade_id = e.id ORDER BY u.nome, e.nome'), conn)
         if not df_regras.empty:
+            with engine.connect() as conn:
+            df_regras = pd.read_sql(text('SELECT r.id, u.nome AS "Profissional", e.nome AS "Especialidade", COALESCE(r.imposto_nf, 0.0) AS "Imposto NF (%)", r.percentual AS "Repasse Líquido (%)" FROM regras_repasse r JOIN usuarios u ON r.usuario_id = u.id JOIN especialidades e ON r.especialidade_id = e.id ORDER BY u.nome, e.nome'), conn)
+        if not df_regras.empty:
             ed_regras = st.data_editor(
                 df_regras,
                 column_config={
                     "id": st.column_config.NumberColumn("ID", disabled=True),
                     "Profissional": st.column_config.TextColumn("Profissional", disabled=True),
                     "Especialidade": st.column_config.TextColumn("Especialidade", disabled=True),
-                    "Repasse (%)": st.column_config.NumberColumn("Repasse (%)", min_value=0.0, max_value=100.0, step=1.0, format="%.2f", required=True)
+                    "Imposto NF (%)": st.column_config.NumberColumn("Imposto NF (%)", min_value=0.0, max_value=100.0, step=0.5, format="%.2f", required=True),
+                    "Repasse Líquido (%)": st.column_config.NumberColumn("Repasse Líquido (%)", min_value=0.0, max_value=100.0, step=1.0, format="%.2f", required=True)
                 },
                 use_container_width=True,
                 hide_index=True,
@@ -118,9 +122,10 @@ def render_configuracoes(engine):
             if st.button("💾 Salvar Alterações nos Repasses", type="primary"):
                 with engine.begin() as conn:
                     for _, r in ed_regras.iterrows():
-                        conn.execute(text('UPDATE regras_repasse SET percentual = :p WHERE id = :id'), {"p": float(r["Repasse (%)"]), "id": int(r["id"])})
-                st.success("Percentuais de repasse atualizados!")
+                        conn.execute(text('UPDATE regras_repasse SET imposto_nf = :imp, percentual = :p WHERE id = :id'), {"imp": float(r["Imposto NF (%)"]), "p": float(r["Repasse Líquido (%)"]), "id": int(r["id"])})
+                st.success("Percentuais e impostos de repasse atualizados!")
                 st.rerun()
+
 
 
     with tab_esp:
