@@ -106,7 +106,7 @@ def render_configuracoes(engine):
         if not df_regras.empty:
             st.dataframe(df_regras, use_container_width=True, hide_index=True)
 
-    with tab_esp:
+        with tab_esp:
         st.markdown("#### Especialidades da Clínica")
         with st.form("nova_esp", clear_on_submit=True):
             c1, c2 = st.columns([3, 1])
@@ -116,5 +116,40 @@ def render_configuracoes(engine):
                     with engine.begin() as conn:
                         conn.execute(text("INSERT INTO especialidades (nome) VALUES (:n) ON CONFLICT (nome) DO NOTHING"), {"n": nova_esp.strip()})
                     st.rerun()
+
         with engine.connect() as conn:
-            st.dataframe(pd.read_sql("SELECT id AS ID, nome AS Especialidade FROM especialidades ORDER BY nome", conn), use_container_width=True, hide_index=True)
+            df_esp = pd.read_sql("SELECT id, nome FROM especialidades ORDER BY nome", conn)
+
+        st.caption("Clique sobre o nome para renomear ou selecione uma linha para excluir (se não houver atendimentos vinculados):")
+        ed_esp = st.data_editor(
+            df_esp,
+            column_config={
+                "id": st.column_config.NumberColumn("ID", disabled=True),
+                "nome": st.column_config.TextColumn("Especialidade", required=True)
+            },
+            num_rows="dynamic",
+            use_container_width=True,
+            hide_index=True,
+            key="ed_especialidades"
+        )
+        if st.button("💾 Salvar Alterações nas Especialidades", type="primary"):
+            try:
+                with engine.begin() as conn:
+                    ids_mantidos = []
+                    for _, r in ed_esp.iterrows():
+                        if pd.notna(r["nome"]) and str(r["nome"]).strip():
+                            if pd.notna(r["id"]):
+                                eid = int(r["id"])
+                                ids_mantidos.append(eid)
+                                conn.execute(text("UPDATE especialidades SET nome = :n WHERE id = :id"), {"n": str(r["nome"]).strip(), "id": eid})
+                            else:
+                                res = conn.execute(text("INSERT INTO especialidades (nome) VALUES (:n) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id"), {"n": str(r["nome"]).strip()}).fetchone()
+                                if res:
+                                    ids_mantidos.append(int(res[0]))
+                    for orig_id in df_esp["id"].tolist():
+                        if int(orig_id) not in ids_mantidos:
+                            conn.execute(text("DELETE FROM especialidades WHERE id = :id"), {"id": int(orig_id)})
+                st.success("Especialidades atualizadas!")
+                st.rerun()
+            except Exception:
+                st.error("Não é possível excluir uma especialidade que já possui guias, atendimentos ou regras de repasse vinculadas.")
