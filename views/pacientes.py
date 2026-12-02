@@ -1,5 +1,6 @@
 import re
 from datetime import date, datetime
+import urllib.parse
 import pandas as pd
 import requests
 import streamlit as st
