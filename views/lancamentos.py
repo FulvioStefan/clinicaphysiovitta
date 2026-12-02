@@ -78,14 +78,19 @@ def render_lancamentos(engine, user, is_admin):
 
                 with engine.begin() as conn:
                     regra = conn.execute(
-                        text("SELECT percentual FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"),
+                        text("SELECT percentual, COALESCE(imposto_nf, 0.0) FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"),
                         {"u": prof_id, "e": int(g["especialidade_id"])}
                     ).fetchone()
                     perc = float(regra[0]) if regra else 0.0
+                    imp = float(regra[1]) if (regra and g["convenio"] != "PARTICULAR") else 0.0
+
+                    base_liquida = val_bruto * (1.0 - imp / 100.0)
+                    val_repasse = round(base_liquida * (perc / 100.0), 2)
+                    perc_efetivo = round((val_repasse / val_bruto) * 100.0, 2) if val_bruto > 0 else perc
 
                     conn.execute(
                         text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"),
-                        {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc, "vr": val_bruto * (perc / 100.0), "gid": gid}
+                        {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid}
                     )
 
                     nova_qtd = int(g["qtd_realizada"]) + 1
