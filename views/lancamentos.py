@@ -78,17 +78,21 @@ def render_lancamentos(engine, user, is_admin):
                     val_repasse = round(base_liquida * (perc / 100.0), 2)
                     perc_efetivo = round((1.0 - imp / 100.0) * perc, 2)
 
-
                     conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid})
 
                     nova_qtd = int(g["qtd_realizada"]) + 1
                     novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
-                    conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "gid": gid})
+                    if int(g["qtd_realizada"]) == 0 and g["convenio"] == "PILATES":
+                        meses_p = 6 if "Semestral" in g["codigo"] else (3 if "Trimestral" in g["codigo"] else 1)
+                        dt_venc = (pd.Timestamp(data_atend) + pd.DateOffset(months=meses_p)).date()
+                        conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st, data_inicio = :di, data_vencimento = :dv WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "di": data_atend, "dv": dt_venc, "gid": gid})
+                    else:
+                        conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "gid": gid})
 
                 st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada!")
                 st.rerun()
 
-        st.divider()
+    st.divider()
     st.markdown("#### 📋 Últimos Atendimentos Registrados")
     with engine.connect() as conn:
         if prof_id is None:
@@ -101,10 +105,7 @@ def render_lancamentos(engine, user, is_admin):
         st.dataframe(hist_df.drop(columns=["guia_id"]), use_container_width=True, hide_index=True)
 
         with st.expander("🗑️ Excluir / Estornar um Atendimento Lançado por Engano"):
-            opcoes_exc = [
-                f"#{r['ID']} | {r['Data']} — {r['Paciente']} ({r['Profissional']} | {r['Especialidade']})"
-                for _, r in hist_df.iterrows()
-            ]
+            opcoes_exc = [f"#{r['ID']} | {r['Data']} — {r['Paciente']} ({r['Profissional']} | {r['Especialidade']})" for _, r in hist_df.iterrows()]
             sel_exc = st.selectbox("Selecione o atendimento para excluir:", opcoes_exc, key="sel_exc_lanc")
             aid_exc = int(sel_exc.split(" | ")[0].replace("#", ""))
             row_exc = hist_df[hist_df["ID"] == aid_exc].iloc[0]
@@ -113,13 +114,9 @@ def render_lancamentos(engine, user, is_admin):
                 with engine.begin() as conn:
                     conn.execute(text("DELETE FROM atendimentos WHERE id = :id"), {"id": aid_exc})
                     if pd.notna(row_exc["guia_id"]):
-                        conn.execute(
-                            text("UPDATE guias SET qtd_realizada = GREATEST(0, qtd_realizada - 1), status = 'Ativa' WHERE id = :gid"),
-                            {"gid": int(row_exc["guia_id"])}
-                        )
+                        conn.execute(text("UPDATE guias SET qtd_realizada = GREATEST(0, qtd_realizada - 1), status = 'Ativa' WHERE id = :gid"), {"gid": int(row_exc["guia_id"])})
                 st.success(f"Atendimento **#{aid_exc}** excluído e saldo da guia estornado!")
                 st.rerun()
     else:
         st.info("Nenhum atendimento lançado ainda para este filtro.")
-
 
