@@ -38,7 +38,6 @@ def render_configuracoes(engine):
                         conn.execute(text("INSERT INTO tabela_pilates (faixa_etaria, forma_pagamento, periodo, frequencia, aulas_mes, valor) VALUES (:fe, :fp, :p, :fr, :am, :v)"), {"fe": r["faixa_etaria"], "fp": r["forma_pagamento"], "p": r["periodo"], "fr": r["frequencia"], "am": int(r["aulas_mes"]), "v": float(r["valor"])})
             st.success("Tabela de Pilates atualizada!")
             st.rerun()
-
     with tab_usr:
         st.markdown("#### Cadastro de Usuários / Profissionais")
         with st.form("novo_usuario", clear_on_submit=True):
@@ -124,3 +123,23 @@ def render_configuracoes(engine):
         if st.button("💾 Salvar Alterações nas Especialidades", type="primary"):
             try:
                 with engine.begin() as conn:
+                    ids_mantidos = []
+                    for _, r in ed_esp.iterrows():
+                        if pd.notna(r["nome"]) and str(r["nome"]).strip():
+                            if pd.notna(r["id"]):
+                                eid = int(r["id"])
+                                ids_mantidos.append(eid)
+                                conn.execute(text("UPDATE especialidades SET nome = :n WHERE id = :id"), {"n": str(r["nome"]).strip(), "id": eid})
+                            else:
+                                res = conn.execute(text("INSERT INTO especialidades (nome) VALUES (:n) ON CONFLICT (nome) DO UPDATE SET nome = EXCLUDED.nome RETURNING id"), {"n": str(r["nome"]).strip()}).fetchone()
+                                if res:
+                                    ids_mantidos.append(int(res[0]))
+                    for orig_id in df_esp["id"].tolist():
+                        if int(orig_id) not in ids_mantidos:
+                            conn.execute(text("DELETE FROM especialidades WHERE id = :id"), {"id": int(orig_id)})
+                st.success("Especialidades atualizadas!")
+                st.rerun()
+            except Exception:
+                st.error("Não é possível excluir uma especialidade que já possui guias, atendimentos ou regras de repasse vinculadas.")
+
+
