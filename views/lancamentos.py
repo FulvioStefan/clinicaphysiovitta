@@ -76,7 +76,8 @@ def render_lancamentos(engine, user, is_admin):
 
                     base_liquida = val_bruto * (1.0 - imp / 100.0)
                     val_repasse = round(base_liquida * (perc / 100.0), 2)
-                    perc_efetivo = round((val_repasse / val_bruto) * 100.0, 2) if val_bruto > 0 else perc
+                    perc_efetivo = round((1.0 - imp / 100.0) * perc, 2)
+
 
                     conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid})
 
