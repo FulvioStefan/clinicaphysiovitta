@@ -63,20 +63,9 @@ def render_pacientes(engine, is_admin):
                 val_txt = f" | Valor: **R$ {float(al['valor_pacote']):,.2f}**" if pd.notna(al["valor_pacote"]) else ""
                 tel_pac = str(al["telefone"]).strip() if pd.notna(al["telefone"]) and str(al["telefone"]).strip() else "Não cadastrado"
 
-                c_info, c_wpp, c_ren, c_enc = st.columns([3.3, 1.5, 1.2, 1.1])
+                c_info, c_ren, c_enc = st.columns([4.5, 1.2, 1.2])
                 c_info.markdown(f"**{al['paciente']}** — *{al['codigo']}*<br>{status_dias} — Aulas: `{al['qtd_realizada']}/{al['qtd_autorizada']}`{val_txt} | Tel. Aluno: `{tel_pac}`", unsafe_allow_html=True)
 
-                if not admins_wpp.empty:
-                    for _, adm in admins_wpp.iterrows():
-                        tel_adm = re.sub(r"\D", "", str(adm["telefone"]))
-                        if len(tel_adm) >= 10:
-                            if not tel_adm.startswith("55"):
-                                tel_adm = "55" + tel_adm
-                            primeiro_adm = str(adm["nome"]).split()[0].title()
-                            msg_adm = urllib.parse.quote(f"🔔 Lembrete Physio Vitta ({primeiro_adm}): O plano de Pilates de {al['paciente']} ({al['codigo']}) vence em {venc_dt.strftime('%d/%m/%Y')}. WhatsApp do aluno: {tel_pac}.")
-                            c_wpp.link_button(f"📲 Avisar {primeiro_adm}", f"https://wa.me{tel_adm}?text={msg_adm}", use_container_width=True)
-                else:
-                    c_wpp.caption("Cadastre WhatsApp do Admin em Config.")
 
                 if c_ren.button("🔄 Renovar", key=f"ren_pil_{al['id']}", use_container_width=True):
                     with engine.begin() as conn:
