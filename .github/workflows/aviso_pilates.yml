@@ -1,0 +1,100 @@
+name: Aviso Diario Renovacao Pilates
+
+on:
+  schedule:
+    - cron: '0 11 * * *'
+  workflow_dispatch:
+
+jobs:
+  notificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install sqlalchemy psycopg[binary] pandas
+      - env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA: ${{ secrets.EMAIL_SENHA }}
+          EMAIL_DESTINOS: ${{ secrets.EMAIL_DESTINOS }}
+        run: |
+          python - << 'EOF'
+          import os
+          import smtplib
+          from datetime import date
+          from email.mime.multipart import MIMEMultipart
+          from email.mime.text import MIMEText
+          import pandas as pd
+          from sqlalchemy import create_engine
+
+          engine = create_engine(os.environ["DATABASE_URL"])
+
+          with engine.connect() as conn:
+              alertas = pd.read_sql("""
+                  SELECT p.nome AS paciente, p.telefone, g.codigo, g.qtd_realizada, g.qtd_autorizada, g.data_vencimento
+                  FROM guias g
+                  JOIN pacientes p ON g.paciente_id = p.id
+                  WHERE g.status = 'Ativa' AND g.convenio = 'PILATES'
+                    AND g.data_vencimento IS NOT NULL
+                    AND g.data_vencimento <= (CURRENT_DATE + INTERVAL '20 days')
+                  ORDER BY g.data_vencimento ASC
+              """, conn)
+
+          if alertas.empty:
+              print("Nenhum contrato de Pilates vencendo nos proximos 20 dias.")
+              exit(0)
+
+          hoje = date.today()
+          linhas_html = []
+          for _, al in alertas.iterrows():
+              venc = pd.to_datetime(al["data_vencimento"]).date()
+              dias = (venc - hoje).days
+              prazo = "Vence HOJE" if dias == 0 else (f"Vencido ha {abs(dias)} dia(s)" if dias < 0 else f"Vence em {venc.strftime('%d/%m/%Y')} (faltam {dias} dias)")
+              tel = str(al["telefone"]).strip() if pd.notna(al["telefone"]) and str(al["telefone"]).strip() else "Nao cadastrado"
+              linhas_html.append(f"""
+                  <tr>
+                      <td style="padding:8px;border:1px solid #ddd;"><b>{al['paciente']}</b></td>
+                      <td style="padding:8px;border:1px solid #ddd;">{al['codigo']}</td>
+                      <td style="padding:8px;border:1px solid #ddd;">{prazo}</td>
+                      <td style="padding:8px;border:1px solid #ddd;text-align:center;">{al['qtd_realizada']}/{al['qtd_autorizada']}</td>
+                      <td style="padding:8px;border:1px solid #ddd;">{tel}</td>
+                  </tr>
+              """)
+
+          corpo_html = f"""
+          <div style="font-family:Arial,sans-serif;color:#333;">
+              <h2 style="color:#4A7724;">Lembrete Physio Vitta - Renovacoes Proximas (Pilates)</h2>
+              <p>Os seguintes alunos possuem contrato vencendo nos proximos <b>20 dias</b>:</p>
+              <table style="border-collapse:collapse;width:100%;max-width:750px;">
+                  <thead>
+                      <tr style="background:#4A7724;color:#fff;">
+                          <th style="padding:8px;border:1px solid #ddd;">Aluno</th>
+                          <th style="padding:8px;border:1px solid #ddd;">Plano</th>
+                          <th style="padding:8px;border:1px solid #ddd;">Vencimento</th>
+                          <th style="padding:8px;border:1px solid #ddd;">Aulas</th>
+                          <th style="padding:8px;border:1px solid #ddd;">WhatsApp</th>
+                      </tr>
+                  </thead>
+                  <tbody>{''.join(linhas_html)}</tbody>
+              </table>
+              <p style="margin-top:16px;font-size:13px;color:#666;">Acesse <a href="https://streamlit.app">clinicaphysiovitta.streamlit.app</a> para renovar ou encerrar o contrato em 1 clique.</p>
+          </div>
+          """
+
+          remetente = os.environ["EMAIL_REMETENTE"].strip()
+          destinos = [d.strip() for d in os.environ["EMAIL_DESTINOS"].split(",") if d.strip()]
+
+          msg = MIMEMultipart("alternative")
+          msg["Subject"] = f"Physio Vitta: {len(alertas)} plano(s) de Pilates proximo(s) do vencimento"
+          msg["From"] = f"Sistema Physio Vitta <{remetente}>"
+          msg["To"] = ", ".join(destinos)
+          msg.attach(MIMEText(corpo_html, "html", "utf-8"))
+
+          with smtplib.SMTP_SSL(os.environ["SMTP_SERVER"].strip(), 465) as server:
+              server.login(remetente, os.environ["EMAIL_SENHA"].strip())
+              server.sendmail(remetente, destinos, msg.as_string())
+
+          print(f"E-mail enviado com sucesso para: {destinos}")
+          EOF
