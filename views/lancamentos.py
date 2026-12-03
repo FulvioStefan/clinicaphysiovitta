@@ -78,7 +78,11 @@ def render_lancamentos(engine, user, is_admin):
                     val_repasse = round(base_liquida * (perc / 100.0), 2)
                     perc_efetivo = round((1.0 - imp / 100.0) * perc, 2)
 
-                    conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid})
+                                        status_conf = "Aprovado" if is_admin else "Pendente"
+                    conn.execute(
+                        text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id, status_conferencia) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid, :sc)"),
+                        {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid, "sc": status_conf}
+                    )
 
                     nova_qtd = int(g["qtd_realizada"]) + 1
                     novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
