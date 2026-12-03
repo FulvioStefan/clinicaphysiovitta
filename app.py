@@ -3,7 +3,7 @@ import hashlib
 import streamlit as st
 from sqlalchemy import create_engine, text
 
-LOGO_URL = "https://supabase.co"
+LOGO_URL = "https://qfrpjdspsnvislztpact.supabase.co/storage/v1/object/public/guias/logo.png"
 
 st.set_page_config(
     page_title="Physio Vitta",
