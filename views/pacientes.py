@@ -1,6 +1,49 @@
 import re
 from datetime import date, datetime
 import urllib.parse
+from fpdf import FPDF
+
+def gerar_pdf_renovacoes_pilates(alertas_df):
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.set_text_color(74, 119, 36)
+    pdf.cell(0, 10, "CLINICA PHYSIO VITTA", ln=True)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.set_text_color(50, 50, 50)
+    pdf.cell(0, 7, f"Relatorio de Renovacoes Proximas - Pilates ({len(alertas_df)} contrato(s))", ln=True)
+    pdf.set_font("Helvetica", "", 9)
+    pdf.cell(0, 6, f"Emitido em: {date.today().strftime('%d/%m/%Y')} (Contratos vencendo em ate 20 dias)", ln=True)
+    pdf.ln(4)
+
+    headers = ["Aluno", "Plano", "Vencimento", "Aulas", "Valor (R$)", "WhatsApp"]
+    widths = [50, 48, 26, 16, 22, 28]
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.set_fill_color(74, 119, 36)
+    pdf.set_text_color(255, 255, 255)
+    for h, w in zip(headers, widths):
+        pdf.cell(w, 7, h, border=1, fill=True, align="C")
+    pdf.ln()
+
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_text_color(30, 30, 30)
+    for _, r in alertas_df.iterrows():
+        nome_t = str(r["paciente"]).encode("latin-1", "replace").decode("latin-1")[:28]
+        cod_t = str(r["codigo"]).encode("latin-1", "replace").decode("latin-1")[:27]
+        venc_t = pd.to_datetime(r["data_vencimento"]).strftime("%d/%m/%Y")
+        aulas_t = f"{r['qtd_realizada']}/{r['qtd_autorizada']}"
+        val_t = f"{float(r['valor_pacote']):,.2f}" if pd.notna(r["valor_pacote"]) else "-"
+        tel_t = str(r["telefone"]).strip()[:15] if pd.notna(r["telefone"]) and str(r["telefone"]).strip() else "-"
+        pdf.cell(widths[0], 6, nome_t, border=1)
+        pdf.cell(widths[1], 6, cod_t, border=1)
+        pdf.cell(widths[2], 6, venc_t, border=1, align="C")
+        pdf.cell(widths[3], 6, aulas_t, border=1, align="C")
+        pdf.cell(widths[4], 6, val_t, border=1, align="R")
+        pdf.cell(widths[5], 6, tel_t, border=1, align="C")
+        pdf.ln()
+
+    return bytes(pdf.output())
+
 import pandas as pd
 import requests
 import streamlit as st
@@ -54,7 +97,11 @@ def render_pacientes(engine, is_admin):
 
     if is_admin and not alertas_pil.empty:
         with st.container(border=True):
-            st.warning(f"🔔 **Renovações Próximas — Pilates ({len(alertas_pil)} contrato(s) vencendo em até 20 dias)**")
+            top_w1, top_w2 = st.columns([4.5, 1.5])
+            top_w1.warning(f"🔔 **Renovações Próximas — Pilates ({len(alertas_pil)} contrato(s) vencendo em até 20 dias)**")
+            pdf_venc = gerar_pdf_renovacoes_pilates(alertas_pil)
+            top_w2.download_button("📄 Baixar Lista (PDF)", data=pdf_venc, file_name=f"renovacoes_pilates_{date.today()}.pdf", mime="application/pdf", use_container_width=True)
+
             hoje_dt = date.today()
             for _, al in alertas_pil.iterrows():
                 venc_dt = pd.to_datetime(al["data_vencimento"]).date()
