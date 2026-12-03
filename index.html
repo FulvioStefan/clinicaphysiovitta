@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Physio Vitta</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Physio Vitta">
+  <meta name="theme-color" content="#4A7724">
+  <script>
+    const logoUrl = "https://" + "qfrpjdspsnvislztpact.supabase.co/storage/v1/object/public/guias/logo.png";
+    const appUrl = "https://" + "clinicaphysiovitta.streamlit.app/?embed=true";
+
+    const icon = document.createElement("link");
+    icon.rel = "icon";
+    icon.type = "image/png";
+    icon.href = logoUrl;
+    document.head.appendChild(icon);
+
+    const appleIcon = document.createElement("link");
+    appleIcon.rel = "apple-touch-icon";
+    appleIcon.href = logoUrl;
+    document.head.appendChild(appleIcon);
+
+    const manifest = {
+      name: "Physio Vitta",
+      short_name: "Physio Vitta",
+      start_url: window.location.href,
+      display: "standalone",
+      background_color: "#ffffff",
+      theme_color: "#4A7724",
+      icons: [{ src: logoUrl, sizes: "512x512", type: "image/png" }]
+    };
+    const manifestLink = document.createElement("link");
+    manifestLink.rel = "manifest";
+    manifestLink.href = "data:application/manifest+json," + encodeURIComponent(JSON.stringify(manifest));
+    document.head.appendChild(manifestLink);
+
+    window.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("app-frame").src = appUrl;
+    });
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #f8faf6; }
+    iframe { width: 100%; height: 100%; border: none; }
+  </style>
+</head>
+<body>
+  <iframe id="app-frame" allow="camera; microphone; clipboard-read; clipboard-write"></iframe>
+</body>
+</html>
