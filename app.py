@@ -3,18 +3,23 @@ import hashlib
 import streamlit as st
 from sqlalchemy import create_engine, text
 
+LOGO_URL = "https://supabase.co"
+
 st.set_page_config(
-    page_title="Espaço Physio Vitta - Gestão Clínica",
-    page_icon="logo.png" if os.path.exists("logo.png") else "🌿",
+    page_title="Physio Vitta",
+    page_icon=LOGO_URL,
     layout="wide"
 )
 
-st.markdown("""
+st.markdown(f"""
+    <link rel="apple-touch-icon" href="{LOGO_URL}">
+    <link rel="icon" type="image/png" href="{LOGO_URL}">
     <style>
-        h1, h2, h3 { color: #4A7724 !important; }
-        [data-testid="stMetricValue"] { color: #659D32 !important; }
+        h1, h2, h3 {{ color: #4A7724 !important; }}
+        [data-testid="stMetricValue"] {{ color: #659D32 !important; }}
     </style>
 """, unsafe_allow_html=True)
+
 
 @st.cache_resource
 def get_engine():
