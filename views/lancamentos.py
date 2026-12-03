@@ -78,11 +78,8 @@ def render_lancamentos(engine, user, is_admin):
                     val_repasse = round(base_liquida * (perc / 100.0), 2)
                     perc_efetivo = round((1.0 - imp / 100.0) * perc, 2)
 
-                                        status_conf = "Aprovado" if is_admin else "Pendente"
-                    conn.execute(
-                        text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id, status_conferencia) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid, :sc)"),
-                        {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid, "sc": status_conf}
-                    )
+                    status_conf = "Aprovado" if is_admin else "Pendente"
+                    conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id, status_conferencia) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid, :sc)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid, "sc": status_conf})
 
                     nova_qtd = int(g["qtd_realizada"]) + 1
                     novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
@@ -100,9 +97,9 @@ def render_lancamentos(engine, user, is_admin):
     st.markdown("#### 📋 Últimos Atendimentos Registrados")
     with engine.connect() as conn:
         if prof_id is None:
-            hist_df = pd.read_sql('SELECT a.id AS "ID", a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código", a.guia_id FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30', conn)
+            hist_df = pd.read_sql('SELECT a.id AS "ID", a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", COALESCE(a.status_conferencia, \'Aprovado\') AS "Conferência", a.guia_id FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30', conn)
         else:
-            hist_df = pd.read_sql(text('SELECT a.id AS "ID", a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", a.codigo AS "Código", a.guia_id FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": prof_id})
+            hist_df = pd.read_sql(text('SELECT a.id AS "ID", a.data_atendimento AS "Data", u.nome AS "Profissional", a.paciente AS "Paciente", e.nome AS "Especialidade", a.convenio AS "Convênio", COALESCE(a.status_conferencia, \'Aprovado\') AS "Conferência", a.guia_id FROM atendimentos a JOIN usuarios u ON a.usuario_id = u.id JOIN especialidades e ON a.especialidade_id = e.id WHERE a.usuario_id = :u ORDER BY a.data_atendimento DESC, a.id DESC LIMIT 30'), conn, params={"u": prof_id})
 
     if not hist_df.empty:
         hist_df["Data"] = pd.to_datetime(hist_df["Data"]).dt.strftime("%d/%m/%Y")
@@ -124,3 +121,4 @@ def render_lancamentos(engine, user, is_admin):
     else:
         st.info("Nenhum atendimento lançado ainda para este filtro.")
 
+    
