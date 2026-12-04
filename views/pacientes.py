@@ -181,10 +181,16 @@ def render_pacientes(engine, is_admin):
                     conv_sel = c4.selectbox("Convênio *", convs_disp, index=idx_c, key="g_conv")
                     cods_filt = vals_df[vals_df["convenio"] == conv_sel]
                     ops_cod = [f"{r['codigo']} - {r['descricao']}" if r['descricao'] else r['codigo'] for _, r in cods_filt.iterrows()]
-                    cod_sel = c5.selectbox("Código *", ops_cod, key="g_cod").split(" - ")[0].strip()
+                    cods_multi = c5.multiselect("Código(s) * (selecione 1 ou mais)", ops_cod, default=[ops_cod[0]] if ops_cod else [], key="g_cod_multi")
+                    cods_limpos = [c.split(" - ")[0].strip() for c in cods_multi]
+                    cod_sel = " + ".join(cods_limpos)
                     num_guia = c6.text_input("Nº Guia / Senha", key="g_num")
                     qtd_sessoes = c7.number_input("Qtd. Sessões *", min_value=1, max_value=100, value=10, step=1, key="g_qtd")
                     valor_pacote_final = None
+                    if cods_limpos:
+                        soma_sessao = float(cods_filt[cods_filt["codigo"].isin(cods_limpos)]["valor"].sum())
+                        st.caption(f"💰 Valor somado por sessão ({len(cods_limpos)} código(s)): **R$ {soma_sessao:,.2f}**")
+
 
                 foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia / Contrato (JPG, PNG ou PDF)", type=["png", "jpg", "jpeg", "pdf"], key="g_foto")
 
