@@ -187,10 +187,7 @@ def render_pacientes(engine, is_admin):
                     num_guia = c6.text_input("Nº Guia / Senha", key="g_num")
                     qtd_sessoes = c7.number_input("Qtd. Sessões *", min_value=1, max_value=100, value=10, step=1, key="g_qtd")
                     valor_pacote_final = None
-                    if cods_limpos:
-                        soma_sessao = float(cods_filt[cods_filt["codigo"].isin(cods_limpos)]["valor"].sum())
-                        st.caption(f"💰 Valor somado por sessão ({len(cods_limpos)} código(s)): **R$ {soma_sessao:,.2f}**")
-
+                   
 
                 foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia / Contrato (JPG, PNG ou PDF)", type=["png", "jpg", "jpeg", "pdf"], key="g_foto")
 
