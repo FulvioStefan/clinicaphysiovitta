@@ -56,6 +56,14 @@ def render_lancamentos(engine, user, is_admin):
             m2.metric("Faltarão Após Hoje", f"{faltam} sessões")
             m3.metric("Convênio / Código", f"{g['convenio']} ({g['codigo']})")
             m4.metric("Profissional Titular", g["prof_titular"])
+            lista_cods_view = [c.strip() for c in str(g["codigo"]).split("+") if c.strip()]
+            itens_proc = []
+            for cod_item in lista_cods_view:
+                desc_m = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == cod_item)]
+                desc_txt = desc_m.iloc[0]["descricao"] if not desc_m.empty else ""
+                itens_proc.append(f"**{cod_item}**" + (f" — {desc_txt}" if desc_txt else ""))
+
+            st.info("🩺 **Procedimento(s) Autorizado(s) para Executar:**  \n" + "  \n".join(itens_proc))
 
             if pd.notna(g["arquivo_url"]) and str(g["arquivo_url"]).strip():
                 st.link_button("📄 Ver Guia Anexada", g["arquivo_url"])
@@ -66,8 +74,10 @@ def render_lancamentos(engine, user, is_admin):
                 if g["convenio"] == "PILATES" and pd.notna(g.get("valor_pacote")) and int(g["qtd_autorizada"]) > 0:
                     val_bruto = float(g["valor_pacote"]) / int(g["qtd_autorizada"])
                 else:
-                    val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == g["codigo"])]
-                    val_bruto = float(val_match.iloc[0]["valor"]) if not val_match.empty else 0.0
+                    lista_cods = [c.strip() for c in str(g["codigo"]).split("+") if c.strip()]
+                    val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"].isin(lista_cods))]
+                    val_bruto = float(val_match["valor"].sum()) if not val_match.empty else 0.0
+
 
                 with engine.begin() as conn:
                     regra = conn.execute(text("SELECT percentual, COALESCE(imposto_nf, 0.0) FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"), {"u": prof_id, "e": int(g["especialidade_id"])}).fetchone()
