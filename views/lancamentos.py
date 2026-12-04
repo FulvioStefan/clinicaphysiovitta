@@ -57,13 +57,23 @@ def render_lancamentos(engine, user, is_admin):
             m3.metric("Convênio / Código", f"{g['convenio']} ({g['codigo']})")
             m4.metric("Profissional Titular", g["prof_titular"])
             lista_cods_view = [c.strip() for c in str(g["codigo"]).split("+") if c.strip()]
-            itens_proc = []
+            opcoes_proc_dia = []
             for cod_item in lista_cods_view:
                 desc_m = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"] == cod_item)]
                 desc_txt = desc_m.iloc[0]["descricao"] if not desc_m.empty else ""
-                itens_proc.append(f"**{cod_item}**" + (f" — {desc_txt}" if desc_txt else ""))
+                opcoes_proc_dia.append(f"{cod_item} — {desc_txt}" if desc_txt else cod_item)
 
-            st.info("🩺 **Procedimento(s) Autorizado(s) para Executar:**  \n" + "  \n".join(itens_proc))
+            if len(opcoes_proc_dia) > 1:
+                procs_escolhidos = st.multiselect(
+                    "🩺 Selecione o(s) Código(s) Executado(s) Neste Atendimento *",
+                    opcoes_proc_dia,
+                    default=opcoes_proc_dia,
+                    key=f"procs_dia_{gid}"
+                )
+                cods_executados = [p.split(" — ")[0].strip() for p in procs_escolhidos]
+            else:
+                st.info(f"🩺 **Procedimento Autorizado:** **{opcoes_proc_dia[0]}**")
+                cods_executados = lista_cods_view
 
             if pd.notna(g["arquivo_url"]) and str(g["arquivo_url"]).strip():
                 st.link_button("📄 Ver Guia Anexada", g["arquivo_url"])
@@ -71,37 +81,41 @@ def render_lancamentos(engine, user, is_admin):
             if prof_id is None:
                 st.info("👆 Selecione um profissional específico na lista acima para habilitar o registro da sessão.")
             elif st.button("✅ Registrar Sessão Realizada", type="primary"):
-                if g["convenio"] == "PILATES" and pd.notna(g.get("valor_pacote")) and int(g["qtd_autorizada"]) > 0:
-                    val_bruto = float(g["valor_pacote"]) / int(g["qtd_autorizada"])
+                if not cods_executados:
+                    st.warning("Selecione pelo menos um código executado neste atendimento.")
                 else:
-                    lista_cods = [c.strip() for c in str(g["codigo"]).split("+") if c.strip()]
-                    val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"].isin(lista_cods))]
-                    val_bruto = float(val_match["valor"].sum()) if not val_match.empty else 0.0
-
-
-                with engine.begin() as conn:
-                    regra = conn.execute(text("SELECT percentual, COALESCE(imposto_nf, 0.0) FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"), {"u": prof_id, "e": int(g["especialidade_id"])}).fetchone()
-                    perc = float(regra[0]) if regra else 0.0
-                    imp = float(regra[1]) if regra else 0.0
-
-                    base_liquida = val_bruto * (1.0 - imp / 100.0)
-                    val_repasse = round(base_liquida * (perc / 100.0), 2)
-                    perc_efetivo = round((1.0 - imp / 100.0) * perc, 2)
-
-                    status_conf = "Aprovado" if is_admin else "Pendente"
-                    conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id, status_conferencia) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid, :sc)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": g["codigo"], "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid, "sc": status_conf})
-
-                    nova_qtd = int(g["qtd_realizada"]) + 1
-                    novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
-                    if int(g["qtd_realizada"]) == 0 and g["convenio"] == "PILATES":
-                        meses_p = 6 if "Semestral" in g["codigo"] else (3 if "Trimestral" in g["codigo"] else 1)
-                        dt_venc = (pd.Timestamp(data_atend) + pd.DateOffset(months=meses_p)).date()
-                        conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st, data_inicio = :di, data_vencimento = :dv WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "di": data_atend, "dv": dt_venc, "gid": gid})
+                    if g["convenio"] == "PILATES" and pd.notna(g.get("valor_pacote")) and int(g["qtd_autorizada"]) > 0:
+                        val_bruto = float(g["valor_pacote"]) / int(g["qtd_autorizada"])
                     else:
-                        conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "gid": gid})
+                        val_match = valores_df[(valores_df["convenio"] == g["convenio"]) & (valores_df["codigo"].isin(cods_executados))]
+                        val_bruto = float(val_match["valor"].sum()) if not val_match.empty else 0.0
 
-                st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** registrada!")
-                st.rerun()
+                    cod_registrado = " + ".join(cods_executados)
+
+                    with engine.begin() as conn:
+                        regra = conn.execute(text("SELECT percentual, COALESCE(imposto_nf, 0.0) FROM regras_repasse WHERE usuario_id = :u AND especialidade_id = :e"), {"u": prof_id, "e": int(g["especialidade_id"])}).fetchone()
+                        perc = float(regra[0]) if regra else 0.0
+                        imp = float(regra[1]) if regra else 0.0
+
+                        base_liquida = val_bruto * (1.0 - imp / 100.0)
+                        val_repasse = round(base_liquida * (perc / 100.0), 2)
+                        perc_efetivo = round((1.0 - imp / 100.0) * perc, 2)
+
+                        status_conf = "Aprovado" if is_admin else "Pendente"
+                        conn.execute(text("INSERT INTO atendimentos (data_atendimento, paciente, usuario_id, especialidade_id, convenio, codigo, valor_bruto, percentual_aplicado, valor_repasse, guia_id, status_conferencia) VALUES (:d, :p, :u, :e, :c, :cod, :vb, :perc, :vr, :gid, :sc)"), {"d": data_atend, "p": g["paciente"], "u": prof_id, "e": int(g["especialidade_id"]), "c": g["convenio"], "cod": cod_registrado, "vb": val_bruto, "perc": perc_efetivo, "vr": val_repasse, "gid": gid, "sc": status_conf})
+
+                        nova_qtd = int(g["qtd_realizada"]) + 1
+                        novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
+                        if int(g["qtd_realizada"]) == 0 and g["convenio"] == "PILATES":
+                            meses_p = 6 if "Semestral" in g["codigo"] else (3 if "Trimestral" in g["codigo"] else 1)
+                            dt_venc = (pd.Timestamp(data_atend) + pd.DateOffset(months=meses_p)).date()
+                            conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st, data_inicio = :di, data_vencimento = :dv WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "di": data_atend, "dv": dt_venc, "gid": gid})
+                        else:
+                            conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "gid": gid})
+
+                    st.success(f"Sessão **{nova_qtd}/{g['qtd_autorizada']}** de **{g['paciente']}** ({cod_registrado}) registrada!")
+                    st.rerun()
+
 
     st.divider()
     st.markdown("#### 📋 Últimos Atendimentos Registrados")
