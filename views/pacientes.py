@@ -195,9 +195,9 @@ def render_pacientes(engine, is_admin):
                 foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia / Contrato (JPG, PNG ou PDF)", type=["png", "jpg", "jpeg", "pdf"], key="g_foto")
 
                 if st.button("✅ Salvar e Vincular Guia ao Profissional", type="primary"):
-                if not cod_sel:
-                    st.warning("Selecione pelo menos um código para a guia.")
-                    st.stop()
+                    if not cod_sel:
+                        st.warning("Selecione pelo menos um código para a guia.")
+                        st.stop()
 
                     url_arq = upload_guia_storage(foto_guia, pac_sel)
                     pid = int(pac_row["id"])
