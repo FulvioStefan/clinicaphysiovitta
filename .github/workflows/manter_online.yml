@@ -1,0 +1,14 @@
+name: Manter App Online
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acessar aplicativo para evitar hibernacao
+             run: curl -s -L "https://clinicaphysiovitta.streamlit.app" > /dev/null
+
