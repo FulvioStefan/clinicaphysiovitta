@@ -12,7 +12,8 @@ def render_lancamentos(engine, user, is_admin):
         guias_ativas = pd.read_sql("""
             SELECT g.id, g.paciente_id, p.nome AS paciente, g.usuario_id, u.nome AS prof_titular,
                    g.especialidade_id, e.nome AS especialidade, g.convenio, g.codigo,
-                   g.numero_guia, g.qtd_realizada, g.qtd_autorizada, g.arquivo_url, g.valor_pacote
+                   g.numero_guia, g.qtd_realizada, g.qtd_autorizada, g.arquivo_url, g.valor_pacote, g.data_vencimento
+
             FROM guias g
             JOIN pacientes p ON g.paciente_id = p.id
             JOIN usuarios u ON g.usuario_id = u.id
@@ -106,7 +107,7 @@ def render_lancamentos(engine, user, is_admin):
 
                         nova_qtd = int(g["qtd_realizada"]) + 1
                         novo_status = "Concluída" if nova_qtd >= int(g["qtd_autorizada"]) else "Ativa"
-                        if int(g["qtd_realizada"]) == 0 and g["convenio"] == "PILATES":
+                        if int(g["qtd_realizada"]) == 0 and g["convenio"] == "PILATES" and pd.isna(g.get("data_vencimento")):
                             meses_p = 6 if "Semestral" in g["codigo"] else (3 if "Trimestral" in g["codigo"] else 1)
                             dt_venc = (pd.Timestamp(data_atend) + pd.DateOffset(months=meses_p)).date()
                             conn.execute(text("UPDATE guias SET qtd_realizada = :nq, status = :st, data_inicio = :di, data_vencimento = :dv WHERE id = :gid"), {"nq": nova_qtd, "st": novo_status, "di": data_atend, "dv": dt_venc, "gid": gid})
