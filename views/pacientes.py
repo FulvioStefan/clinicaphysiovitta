@@ -324,14 +324,6 @@ def render_pacientes(engine, is_admin):
             st.info("Nenhum paciente encontrado.")
         elif is_admin:
             ed_pac = st.data_editor(df_f, column_config={"id": st.column_config.NumberColumn("ID", disabled=True), "nome": st.column_config.TextColumn("Nome Completo", required=True), "cpf": st.column_config.TextColumn("CPF"), "telefone": st.column_config.TextColumn("Telefone / WhatsApp"), "data_nascimento": st.column_config.DateColumn("Nascimento", format="DD/MM/YYYY"), "convenio_padrao": st.column_config.SelectboxColumn("Convênio Padrão", options=lista_convs), "ativo": st.column_config.CheckboxColumn("Ativo", default=True)}, use_container_width=True, hide_index=True, key="ed_pacientes")
-    with tab_lista_pac:
-        st.markdown("#### Pacientes Cadastrados")
-        busca = st.text_input("🔍 Buscar paciente por nome", placeholder="Digite parte do nome...")
-        df_f = pacs_df[pacs_df["nome"].str.contains(busca.strip().upper(), na=False)] if busca.strip() else pacs_df
-        if df_f.empty:
-            st.info("Nenhum paciente encontrado.")
-        elif is_admin:
-            ed_pac = st.data_editor(df_f, column_config={"id": st.column_config.NumberColumn("ID", disabled=True), "nome": st.column_config.TextColumn("Nome Completo", required=True), "cpf": st.column_config.TextColumn("CPF"), "telefone": st.column_config.TextColumn("Telefone / WhatsApp"), "data_nascimento": st.column_config.DateColumn("Nascimento", format="DD/MM/YYYY"), "convenio_padrao": st.column_config.SelectboxColumn("Convênio Padrão", options=lista_convs), "ativo": st.column_config.CheckboxColumn("Ativo", default=True)}, use_container_width=True, hide_index=True, key="ed_pacientes")
             if st.button("💾 Salvar Alterações nos Pacientes", type="primary"):
                 with engine.begin() as conn:
                     for _, r in ed_pac.iterrows():
@@ -342,3 +334,4 @@ def render_pacientes(engine, is_admin):
             df_v = df_f[df_f["ativo"] == 1][["nome", "telefone", "convenio_padrao"]].copy()
             df_v.columns = ["Nome Completo", "Telefone / WhatsApp", "Convênio Padrão"]
             st.dataframe(df_v, use_container_width=True, hide_index=True)
+   
