@@ -95,7 +95,7 @@ def render_pacientes(engine, is_admin):
 
     if is_admin and not guias_df.empty:
         hoje_dt = date.today()
-        pil_ativas = guias_df[(guias_df["convenio"] == "PILATES") & (guias_df["status"] == "Ativa") & (guias_df["data_vencimento"].notna())].copy()
+        pil_ativas = guias_df[((guias_df["convenio"] == "PILATES") | (guias_df["especialidade"].str.lower().str.contains("pilates", na=False))) & (guias_df["status"] == "Ativa") & (guias_df["data_vencimento"].notna())].copy()
         if not pil_ativas.empty:
             pil_ativas["dias_para_vencer"] = pil_ativas["data_vencimento"].apply(lambda d: (pd.to_datetime(d).date() - hoje_dt).days)
             alertas_pil = pil_ativas[pil_ativas["dias_para_vencer"] <= 20].sort_values("dias_para_vencer")
@@ -146,35 +146,51 @@ def render_pacientes(engine, is_admin):
                 prof_sel = c2.selectbox("Profissional Responsável *", usuarios_df["nome"].tolist(), key="g_prof")
                 esp_sel = c3.selectbox("Especialidade *", esp_df["nome"].tolist(), key="g_esp")
 
-                c4, c5, c6, c7 = st.columns([1.3, 2.2, 1.3, 1.0])
-                conv_opts = sorted(valores_df["convenio"].unique().tolist())
-                conv_sel = c4.selectbox("Convênio *", conv_opts, key="g_conv")
-                cods_filt = valores_df[valores_df["convenio"] == conv_sel]
-                ops_cod = [f"{r['codigo']} - {r['descricao']}" if r['descricao'] else r['codigo'] for _, r in cods_filt.iterrows()]
+                eh_pilates = "pilates" in esp_sel.lower()
 
-                valor_pacote_final = None
-                dt_inicio_g = None
-                dt_venc_g = None
+                if eh_pilates:
+                    c4, c5, c6 = st.columns([2.5, 1.3, 1.0])
+                    with engine.connect() as conn:
+                        tab_pil = pd.read_sql("SELECT plano, frequencia, forma_pagamento, valor_mensal FROM tabela_pilates ORDER BY plano, frequencia", conn)
+                    if not tab_pil.empty:
+                        ops_pil = [f"{r['plano']} | {r['frequencia']} ({r['forma_pagamento']}) - R$ {float(r['valor_mensal']):,.2f}" for _, r in tab_pil.iterrows()]
+                    else:
+                        cods_pil_df = valores_df[valores_df["convenio"] == "PILATES"]
+                        ops_pil = [f"{r['codigo']} - R$ {float(r['valor']):,.2f}" for _, r in cods_pil_df.iterrows()]
 
-                if conv_sel == "PILATES":
-                    cod_pil_str = c5.selectbox("Plano / Código *", ops_cod, key="g_cod_pil")
-                    cod_sel = cod_pil_str.split(" - ")[0].strip() if cod_pil_str else ""
-                    num_guia = c6.text_input("Nº Contrato / Obs", key="g_num_pil")
-                    qtd_sessoes = c7.number_input("Qtd. Aulas *", min_value=1, max_value=200, value=8, step=1, key="g_qtd_pil")
+                    conv_sel = "PILATES"
+                    cod_pil_str = c4.selectbox("Plano / Modalidade Pilates *", ops_pil, key="g_cod_pil")
+                    cod_sel = cod_pil_str.split(" - R$ ")[0].strip() if cod_pil_str else ""
+                    num_guia = c5.text_input("Nº Contrato / Obs", key="g_num_pil")
+                    qtd_sessoes = c6.number_input("Qtd. Aulas *", min_value=1, max_value=200, value=8, step=1, key="g_qtd_pil")
 
                     p1, p2, p3 = st.columns(3)
                     dt_inicio_g = p1.date_input("Data de Início *", value=date.today(), format="DD/MM/YYYY", key="g_di_pil")
                     meses_regra = 6 if "Semestral" in cod_sel else (3 if "Trimestral" in cod_sel else 1)
                     venc_sugerida = (pd.Timestamp(dt_inicio_g) + pd.DateOffset(months=meses_regra)).date()
                     dt_venc_g = p2.date_input("Data de Vencimento (Automática) *", value=venc_sugerida, format="DD/MM/YYYY", key=f"g_dv_pil_{cod_sel}_{dt_inicio_g}")
-                    val_sug = float(cods_filt[cods_filt["codigo"] == cod_sel]["valor"].iloc[0]) if not cods_filt.empty and cod_sel else 0.0
+
+                    val_sug = 0.0
+                    if cod_pil_str and " - R$ " in cod_pil_str:
+                        try:
+                            val_sug = float(cod_pil_str.split(" - R$ ")[1].replace(".", "").replace(",", "."))
+                        except Exception:
+                            val_sug = 0.0
                     valor_pacote_final = p3.number_input("Valor Total do Pacote (R$)", min_value=0.0, value=val_sug, step=10.0, format="%.2f", key=f"g_vp_{cod_sel}")
                 else:
+                    c4, c5, c6, c7 = st.columns([1.3, 2.2, 1.3, 1.0])
+                    conv_opts = [c for c in sorted(valores_df["convenio"].unique().tolist()) if c != "PILATES"]
+                    conv_sel = c4.selectbox("Convênio *", conv_opts, key="g_conv")
+                    cods_filt = valores_df[valores_df["convenio"] == conv_sel]
+                    ops_cod = [f"{r['codigo']} - {r['descricao']}" if r['descricao'] else r['codigo'] for _, r in cods_filt.iterrows()]
                     cods_multi = c5.multiselect("Código(s) * (selecione 1 ou mais)", ops_cod, default=[ops_cod[0]] if ops_cod else [], key="g_cod_multi")
                     cods_limpos = [c.split(" - ")[0].strip() for c in cods_multi]
                     cod_sel = " + ".join(cods_limpos)
                     num_guia = c6.text_input("Nº Guia / Senha", key="g_num")
                     qtd_sessoes = c7.number_input("Qtd. Sessões *", min_value=1, max_value=100, value=10, step=1, key="g_qtd")
+                    valor_pacote_final = None
+                    dt_inicio_g = None
+                    dt_venc_g = None
 
                 foto_guia = st.file_uploader("📎 Anexar ou Tirar Foto da Guia / Contrato (JPG, PNG ou PDF)", type=["jpg", "jpeg", "png", "pdf"], key="g_foto")
 
@@ -195,7 +211,6 @@ def render_pacientes(engine, is_admin):
                         )
                     st.session_state["msg_sucesso_guia"] = f"Guia de **{pac_sel}** ({cod_sel}) vinculada a **{prof_sel}** com sucesso!"
                     st.rerun()
-
         st.markdown("#### 📂 Guias Cadastradas & Detalhes do Atendimento")
         if guias_df.empty:
             st.info("Nenhuma guia cadastrada ainda.")
@@ -217,7 +232,7 @@ def render_pacientes(engine, is_admin):
             if pd.notna(g_row["arquivo_url"]) and str(g_row["arquivo_url"]).strip():
                 st.link_button("📄 Abrir Arquivo / Foto da Guia Anexada", g_row["arquivo_url"])
 
-            if is_admin and g_row["convenio"] == "PILATES" and g_row["status"] in ("Ativa", "Trancada"):
+            if is_admin and (g_row["convenio"] == "PILATES" or "pilates" in str(g_row["especialidade"]).lower()) and g_row["status"] in ("Ativa", "Trancada"):
                 st.markdown("##### ⏸️ Trancamento de Matrícula (Viagem / Enfermidade)")
                 if g_row["status"] == "Ativa":
                     tc1, tc2 = st.columns([1.5, 2.5])
@@ -273,3 +288,5 @@ def render_pacientes(engine, is_admin):
             busca = st.text_input("Buscar paciente por nome:")
             df_p_view = pac_df[pac_df["nome"].str.contains(busca.upper(), na=False)] if busca else pac_df
             st.dataframe(df_p_view, use_container_width=True, hide_index=True)
+
+
