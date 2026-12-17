@@ -219,12 +219,48 @@ def render_pacientes(engine, is_admin):
             st.info("Nenhuma guia cadastrada ainda.")
         else:
             df_show = guias_df[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "qtd_realizada", "qtd_autorizada", "data_inicio", "data_vencimento"]].copy()
-            df_show["Progresso"] = df_show["qtd_realizada"].astype(str) + " / " + df_show["qtd_autorizada"].astype(str)
-            df_show["Início"] = pd.to_datetime(df_show["data_inicio"]).dt.strftime("%d/%m/%Y").fillna("-")
-            df_show["Vencimento"] = pd.to_datetime(df_show["data_vencimento"]).dt.strftime("%d/%m/%Y").fillna("-")
-            df_show = df_show[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "Progresso", "Início", "Vencimento"]]
+            df_show["Sessões"] = df_show["qtd_realizada"].astype(str) + " / " + df_show["qtd_autorizada"].astype(str)
+            df_show["Início"] = pd.to_datetime(df_show["data_inicio"], errors="coerce").dt.date
+            df_show["Vencimento"] = pd.to_datetime(df_show["data_vencimento"], errors="coerce").dt.date
+            df_show = df_show[["id", "status", "paciente", "profissional", "especialidade", "convenio", "numero_guia", "Sessões", "Início", "Vencimento"]]
             df_show.columns = ["ID", "Status", "Paciente", "Profissional", "Especialidade", "Convênio", "Nº Guia", "Sessões", "Início", "Vencimento"]
-            st.dataframe(df_show, use_container_width=True, hide_index=True)
+
+            if is_admin:
+                ed_guias = st.data_editor(
+                    df_show,
+                    column_config={
+                        "ID": st.column_config.NumberColumn("ID", disabled=True),
+                        "Status": st.column_config.TextColumn("Status", disabled=True),
+                        "Paciente": st.column_config.TextColumn("Paciente", disabled=True),
+                        "Profissional": st.column_config.TextColumn("Profissional", disabled=True),
+                        "Especialidade": st.column_config.TextColumn("Especialidade", disabled=True),
+                        "Convênio": st.column_config.TextColumn("Convênio", disabled=True),
+                        "Nº Guia": st.column_config.TextColumn("Nº Guia"),
+                        "Sessões": st.column_config.TextColumn("Sessões", disabled=True),
+                        "Início": st.column_config.DateColumn("Início", format="DD/MM/YYYY"),
+                        "Vencimento": st.column_config.DateColumn("Vencimento", format="DD/MM/YYYY"),
+                    },
+                    use_container_width=True,
+                    hide_index=True,
+                    key="ed_tabela_guias"
+                )
+                if st.button("💾 Salvar Alterações nas Datas / Guias", type="primary"):
+                    with engine.begin() as conn:
+                        for _, r in ed_guias.iterrows():
+                            di_val = r["Início"] if pd.notna(r["Início"]) else None
+                            dv_val = r["Vencimento"] if pd.notna(r["Vencimento"]) else None
+                            ng_val = str(r["Nº Guia"]).strip() if pd.notna(r["Nº Guia"]) and str(r["Nº Guia"]).strip() not in ("", "None") else None
+                            conn.execute(
+                                text("UPDATE guias SET data_inicio = :di, data_vencimento = :dv, numero_guia = :ng WHERE id = :id"),
+                                {"di": di_val, "dv": dv_val, "ng": ng_val, "id": int(r["ID"])}
+                            )
+                    st.session_state["msg_sucesso_guia"] = "✅ Datas e dados das guias atualizados com sucesso!"
+                    st.rerun()
+            else:
+                df_show["Início"] = df_show["Início"].apply(lambda d: d.strftime("%d/%m/%Y") if pd.notna(d) else "-")
+                df_show["Vencimento"] = df_show["Vencimento"].apply(lambda d: d.strftime("%d/%m/%Y") if pd.notna(d) else "-")
+                st.dataframe(df_show, use_container_width=True, hide_index=True)
+
 
             st.markdown("##### 🔎 Abrir Histórico e Foto de uma Guia")
             opcoes_g = [f"#{r['id']} - {r['paciente']} ({r['profissional']} | {r['status']} | {r['qtd_realizada']}/{r['qtd_autorizada']} sessões)" for _, r in guias_df.iterrows()]
@@ -240,15 +276,17 @@ def render_pacientes(engine, is_admin):
             if is_admin and (g_info["convenio"] == "PILATES" or str(g_info["especialidade"]).strip().upper() == "PILATES") and g_info["status"] in ("Ativa", "Trancada"):
                 st.markdown("###### ⏸️ Trancamento de Matrícula (Viagem / Enfermidade — exclusivo Pilates)")
                 if g_info["status"] == "Ativa":
-                    tc1, tc2 = st.columns([1.5, 2.5])
-                    dias_tr = tc1.number_input("Tempo de trancamento (dias)", min_value=1, max_value=180, value=30, step=1, key=f"dias_tr_{gid}")
-                    if tc2.button(f"⏸️ Trancar Matrícula por {dias_tr} dia(s)", key=f"btn_tr_{gid}"):
-                        venc_atual = pd.to_datetime(g_info["data_vencimento"]).date() if pd.notna(g_info["data_vencimento"]) else date.today()
-                        novo_venc = (pd.Timestamp(venc_atual) + pd.Timedelta(days=int(dias_tr))).date()
-                        with engine.begin() as conn:
-                            conn.execute(text("UPDATE guias SET status = 'Trancada', data_trancamento = :dt, dias_trancados = :dias, data_vencimento = :nv WHERE id = :id"), {"dt": date.today(), "dias": int(dias_tr), "nv": novo_venc, "id": gid})
-                        st.session_state["msg_sucesso_guia"] = f"⏸️ Matrícula de **{g_info['paciente']}** trancada por **{dias_tr} dia(s)**! Novo vencimento: **{novo_venc.strftime('%d/%m/%Y')}**."
-                        st.rerun()
+                    with st.form(key=f"form_tr_{gid}"):
+                        tc1, tc2 = st.columns([1.5, 2.5])
+                        dias_tr = tc1.number_input("Tempo de trancamento (dias)", min_value=1, max_value=180, value=30, step=1)
+                        if tc2.form_submit_button("⏸️ Confirmar Trancamento de Matrícula"):
+                            venc_atual = pd.to_datetime(g_info["data_vencimento"]).date() if pd.notna(g_info["data_vencimento"]) else date.today()
+                            novo_venc = (pd.Timestamp(venc_atual) + pd.Timedelta(days=int(dias_tr))).date()
+                            with engine.begin() as conn:
+                                conn.execute(text("UPDATE guias SET status = 'Trancada', data_trancamento = :dt, dias_trancados = :dias, data_vencimento = :nv WHERE id = :id"), {"dt": date.today(), "dias": int(dias_tr), "nv": novo_venc, "id": gid})
+                            st.session_state["msg_sucesso_guia"] = f"⏸️ Matrícula de **{g_info['paciente']}** trancada por **{dias_tr} dia(s)**! Novo vencimento: **{novo_venc.strftime('%d/%m/%Y')}**."
+                            st.rerun()
+
                 else:
                     dt_tr_fmt = pd.to_datetime(g_info["data_trancamento"]).strftime("%d/%m/%Y") if pd.notna(g_info["data_trancamento"]) else "-"
                     venc_fmt = pd.to_datetime(g_info["data_vencimento"]).strftime("%d/%m/%Y") if pd.notna(g_info["data_vencimento"]) else "-"
